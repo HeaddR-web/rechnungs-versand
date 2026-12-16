@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/HeaddR-web/rechnungs-versand/actions/workflows/tests.yml/badge.svg)](https://github.com/HeaddR-web/rechnungs-versand/actions/workflows/tests.yml)
 
-**Früher:** Eine Tankstelle hat jede Monatsrechnung einzeln ausgedruckt, gefaltet und per Brief verschickt.<br>
+**Früher:** Eine Tankstelle hat jede Monatsrechnung einzeln ausgedruckt, gefaltet und per Brief verschickt, geschätzt 3 Minuten pro Rechnung.<br>
 **Jetzt:** Rechnungen als Ordner aus der Kasse ziehen, im Programm auswählen, senden.
 
 Das Programm liest die PDFs der Kasse, ordnet jede über die Kundennummer zu und schickt je Rechnung eine Mail. Was nicht eindeutig ist, bleibt liegen, statt beim falschen Kunden zu landen.
