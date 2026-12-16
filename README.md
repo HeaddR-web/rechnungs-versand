@@ -2,9 +2,12 @@
 
 [![Tests](https://github.com/HeaddR-web/rechnungs-versand/actions/workflows/tests.yml/badge.svg)](https://github.com/HeaddR-web/rechnungs-versand/actions/workflows/tests.yml)
 
-Eine Tankstelle verschickt ihre Monatsrechnungen an die Stationskunden per E-Mail. Das Programm liest die PDFs der Kasse, ordnet jede über die Kundennummer zu und schickt je Rechnung eine Mail. Was nicht eindeutig ist, bleibt liegen, statt beim falschen Kunden zu landen.
+**Früher:** Eine Tankstelle hat jede Monatsrechnung einzeln ausgedruckt, gefaltet und per Brief verschickt.<br>
+**Jetzt:** Rechnungen als Ordner aus der Kasse ziehen, im Programm auswählen, senden.
 
-Seit Dezember 2026 im Einsatz. Dieses Repository ist eine bereinigte Fassung zum Ansehen: Alle Firmen, Adressen und Beträge sind erfunden.
+Das Programm liest die PDFs der Kasse, ordnet jede über die Kundennummer zu und schickt je Rechnung eine Mail. Was nicht eindeutig ist, bleibt liegen, statt beim falschen Kunden zu landen.
+
+Seit Dezember 2026 im Einsatz, Kunden ohne E-Mail-Versand lassen sich in der Tabelle abschalten. Dieses Repository ist eine bereinigte Fassung zum Ansehen: Alle Firmen, Adressen und Beträge sind erfunden.
 
 ![Zehn Rechnungen: fünf sind bereit, fünf stehen unter Klären, jeweils mit Grund](bilder/pruefung.png)
 
