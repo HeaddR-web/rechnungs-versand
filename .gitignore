@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+_prozess/
+_alt/
+
+# Echte Daten gehören nie ins Repo
+.env
+kunden.xlsx
+einstellungen.ini
+daten/
+*.pdf
+*.csv

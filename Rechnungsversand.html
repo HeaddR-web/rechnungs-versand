@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; connect-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="rv-token" content="">
+<title>Rechnungsversand</title>
+<style>
+:root{
+  --asphalt:#ffffff; --bahn:#f1f1ee; --bahn2:#ffffff; --feld:#dadad4;
+  --text:#16171a; --leise:#5d6168; --gelb:#f4c20d; --gelbtext:#7a5800;
+  --rot:#c5281c; --gruen:#0f7a4d; --blau:#003399;
+}
+*{box-sizing:border-box}
+html{background:var(--asphalt)}
+body{margin:0;color:var(--text);font:17px/1.45 "Bahnschrift","DIN Alternate","DIN Condensed","Arial Narrow",Arial,sans-serif}
+.rahmen{max-width:1080px;margin:0 auto;padding:26px 22px 80px}
+header{display:flex;flex-wrap:wrap;gap:10px 26px;align-items:flex-end;justify-content:space-between;margin-bottom:22px}
+h1{font-size:40px;line-height:1;margin:0;letter-spacing:.5px;text-transform:uppercase}
+h1 span{background:var(--gelb);padding:2px 10px;border-radius:8px}
+.wer{color:var(--leise);font-size:15px;text-align:right}
+h2{font-size:22px;margin:0 0 12px;text-transform:uppercase;letter-spacing:.4px;display:flex;align-items:center;gap:10px}
+h2 b{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:var(--blau);color:#fff;font-size:17px}
+section{background:var(--bahn);border-radius:14px;padding:20px 22px;margin-bottom:18px}
+p{margin:0 0 10px}
+.leise{color:var(--leise);font-size:15px}
+.zeile{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:11px 18px;cursor:pointer;background:var(--feld);color:var(--text)}
+button.haupt{background:var(--gelb)}
+button.still{background:var(--bahn2)}
+button.gefahr{background:var(--rot);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--blau);outline-offset:2px}
+input[type=text],input[type=password],textarea{font:inherit;width:100%;padding:10px 12px;border:2px solid var(--feld);border-radius:10px;background:var(--bahn2);color:var(--text)}
+textarea{min-height:230px;resize:vertical;font-family:Consolas,"Courier New",monospace;font-size:15px}
+label{display:block;font-weight:700;margin:12px 0 5px}
+.pfad{background:var(--bahn2);border-radius:10px;padding:10px 12px;margin-bottom:12px;word-break:break-all;font-family:Consolas,"Courier New",monospace;font-size:15px}
+.meldung{border-radius:12px;padding:12px 16px;margin-bottom:12px;background:var(--bahn2)}
+.meldung.rot{background:#fbe4e1;color:#7d150d}
+.meldung.gelb{background:#fdf2c4;color:var(--gelbtext)}
+.meldung.gruen{background:#dcf3e8;color:#0a5536}
+.meldung ul{margin:6px 0 0;padding-left:20px}
+.spalten{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media(max-width:820px){.spalten{grid-template-columns:1fr}.wer{text-align:left}}
+.vorschau{background:var(--bahn2);border-radius:10px;padding:14px 16px;white-space:pre-wrap;word-break:break-word;font-size:15px;min-height:230px}
+.vorschau strong{display:block;margin-bottom:10px}
+.marke{display:inline-block;border-radius:8px;padding:2px 9px;font-size:14px;font-weight:700;background:var(--feld)}
+.marke.gruen{background:var(--gruen);color:#fff}
+.marke.rot{background:var(--rot);color:#fff}
+.marke.gelb{background:var(--gelb)}
+h3{font-size:18px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:.3px}
+.karte{background:var(--bahn2);border-radius:12px;padding:12px 14px;margin-bottom:8px;display:grid;grid-template-columns:34px 1fr;gap:6px 10px;align-items:start}
+.karte input[type=checkbox]{width:22px;height:22px;margin-top:3px;accent-color:var(--blau)}
+.karte .kopf{font-weight:700}
+.karte .detail{font-size:15px;color:var(--leise);word-break:break-word}
+.karte .grund{font-size:15px;color:#7d150d}
+.karte .hinweis{font-size:15px;color:var(--gelbtext)}
+.balken{height:14px;border-radius:7px;background:var(--feld);overflow:hidden;margin:10px 0}
+.balken i{display:block;height:100%;width:0;background:var(--gruen)}
+.platz{font-family:Consolas,"Courier New",monospace;font-size:14px;background:var(--bahn2);border-radius:6px;padding:1px 6px;margin:0 4px 4px 0;display:inline-block}
+.versteckt{display:none}
+.kopf-rechts{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.zeile.ende{justify-content:flex-end;align-items:center;margin:0}
+@media(max-width:820px){.kopf-rechts{align-items:flex-start}}
+</style>
+</head>
+<body>
+<div class="rahmen">
+<header>
+  <h1><span>Rechnungs</span>versand</h1>
+  <div class="kopf-rechts">
+    <div class="wer" id="wer"></div>
+    <div class="zeile ende"><span class="leise" id="version"></span><button class="still" id="k-beenden">Programm beenden</button></div>
+  </div>
+</header>
+<div class="meldung gruen versteckt" id="beendet"><strong>Der Rechnungsversand ist beendet.</strong><p>Dieses Browserfenster kann geschlossen werden. Zum Weiterarbeiten wieder auf die Verknüpfung „Rechnungsversand“ klicken.</p></div>
+
+<div id="meldungen"></div>
+
+<section>
+  <h2><b>1</b>Ordner mit den Rechnungen</h2>
+  <div class="pfad" id="ordner">noch kein Ordner gewählt</div>
+  <div class="zeile">
+    <button class="haupt" id="k-ordner">Ordner wählen</button>
+    <button id="k-einlesen">Neu einlesen</button>
+    <button class="still" id="k-kunden">Kundentabelle öffnen</button>
+    <span class="leise" id="kunden-info"></span>
+  </div>
+</section>
+
+<section>
+  <h2><b>2</b>Mailtext <span class="marke" id="text-marke"></span></h2>
+  <p class="leise" id="text-hinweis"></p>
+  <div class="spalten">
+    <div>
+      <label for="betreff">Betreff</label>
+      <input type="text" id="betreff" maxlength="200" autocomplete="off">
+      <label for="text">Text</label>
+      <textarea id="text" maxlength="5000" spellcheck="true"></textarea>
+      <p class="leise" style="margin-top:8px">Platzhalter, die das Programm je Rechnung ausfüllt:<br><span id="platzhalter"></span></p>
+      <div class="zeile"><button class="haupt" id="k-text">Text speichern und freigeben</button><span class="leise" id="text-stand"></span></div>
+    </div>
+    <div>
+      <label>So kommt es beim Kunden an</label>
+      <div class="vorschau" id="vorschau"></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><b>3</b>Rechnungen</h2>
+  <p class="leise" id="liste-info"></p>
+  <div id="listen"></div>
+</section>
+
+<section>
+  <h2><b>4</b>Senden</h2>
+  <div id="sende-form">
+    <label for="passwort">Mail-Passwort (wird nicht gespeichert)</label>
+    <input type="password" id="passwort" maxlength="200" autocomplete="off" style="max-width:420px">
+    <div class="zeile" style="margin-top:14px">
+      <button class="haupt" id="k-senden">Senden</button>
+      <button id="k-test">Testmail an die eigene Adresse</button>
+    </div>
+    <p class="leise" style="margin-top:10px" id="sende-hinweis"></p>
+  </div>
+  <div id="lauf" class="versteckt">
+    <p id="lauf-text"></p>
+    <div class="balken"><i id="lauf-balken"></i></div>
+    <button class="gefahr" id="k-abbruch">Abbrechen</button>
+  </div>
+  <div id="ergebnis"></div>
+</section>
+</div>
+
+<script>
+"use strict";
+var TOKEN = document.querySelector('meta[name="rv-token"]').content;
+var S = null;            // letzter Stand vom Dienst
+var gewaehlt = {};       // id -> true/false, Auswahl in "Bereit"
+var erneut = {};         // id -> true, Haken "noch einmal senden"
+var textGeladen = false;
+var beschaeftigt = false;
+var takt = null;
+var $ = function (id) { return document.getElementById(id); };
+
+function el(tag, klasse, text) {
+  var e = document.createElement(tag);
+  if (klasse) e.className = klasse;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function ruf(weg, daten) {
+  var opt = { method: daten === undefined ? "GET" : "POST", cache: "no-store",
+              headers: { "X-RV-Token": TOKEN } };
+  if (daten !== undefined) {
+    opt.headers["Content-Type"] = "application/json";
+    opt.body = JSON.stringify(daten);
+  }
+  return fetch(weg, opt).then(function (r) {
+    return r.json().catch(function () { return { fehler: "Antwort nicht lesbar" }; }).then(function (j) {
+      if (!r.ok) throw new Error(j.fehler || ("Fehler " + r.status));
+      return j;
+    });
+  }, function () { throw new Error("Das Programm antwortet nicht. Bitte auf die Verknüpfung „Rechnungsversand“ klicken, das startet es neu."); });
+}
+
+var eigeneMeldung = null;
+function melde(art, text) { eigeneMeldung = text ? { art: art, text: text } : null; zeichneMeldungen(); }
+
+function kasten(art, titel, punkte) {
+  var k = el("div", "meldung " + art);
+  k.appendChild(el("strong", "", titel));
+  if (punkte && punkte.length) {
+    var ul = el("ul");
+    punkte.forEach(function (p) { ul.appendChild(el("li", "", p)); });
+    k.appendChild(ul);
+  }
+  return k;
+}
+
+function zeichneMeldungen() {
+  var m = $("meldungen");
+  m.textContent = "";
+  if (eigeneMeldung) m.appendChild(kasten(eigeneMeldung.art, eigeneMeldung.text));
+  if (!S) return;
+  if (S.einstellungen.fehler.length) m.appendChild(kasten("rot", "Einstellungen (Datei einstellungen.ini) sind noch nicht fertig:", S.einstellungen.fehler));
+  if (S.protokoll_fehler) m.appendChild(kasten("rot", S.protokoll_fehler));
+  if (S.lese_fehler) m.appendChild(kasten("rot", S.lese_fehler));
+  if (S.kunden.probleme.length) m.appendChild(kasten("gelb", "Kundentabelle: diese Zeilen gelten nicht, bis sie berichtigt sind:", S.kunden.probleme));
+}
+
+function werte(r) {
+  return { anrede: r.anrede || "Sehr geehrte Damen und Herren", name: r.kundenname, kundennummer: r.kundennummer,
+           rechnungsnummer: r.rechnungsnummer, rechnungsdatum: r.datum, zeitraum: r.zeitraum, betrag: r.betrag,
+           absender: S.einstellungen.name };
+}
+
+function fuelle(vorlage, w) {
+  return vorlage.replace(/\{([^{}]*)\}/g, function (ganz, name) {
+    return Object.prototype.hasOwnProperty.call(w, name) ? (w[name] || "") : ganz;
+  });
+}
+
+function zeichneVorschau() {
+  var v = $("vorschau");
+  v.textContent = "";
+  if (!S) return;
+  var r = S.rechnungen.filter(function (x) { return x.status === "bereit"; })[0] ||
+          S.rechnungen.filter(function (x) { return x.lesbar; })[0];
+  if (!r) { v.appendChild(el("span", "leise", "Die Vorschau erscheint, sobald eine lesbare Rechnung eingelesen ist.")); return; }
+  var w = werte(r);
+  v.appendChild(el("strong", "", "Betreff: " + fuelle($("betreff").value, w)));
+  v.appendChild(document.createTextNode(fuelle($("text").value, w)));
+  v.appendChild(el("div", "leise", "\nAnhang: " + r.datei));
+}
+
+function karte(r, art) {
+  var k = el("div", "karte");
+  var links = el("div");
+  if (art === "bereit" || art === "erneut") {
+    var c = el("input");
+    c.type = "checkbox";
+    c.checked = art === "bereit" ? gewaehlt[r.id] !== false : erneut[r.id] === true;
+    c.setAttribute("aria-label", (art === "bereit" ? "senden: " : "noch einmal senden: ") + r.datei);
+    c.addEventListener("change", function () {
+      if (art === "bereit") gewaehlt[r.id] = c.checked; else erneut[r.id] = c.checked;
+      zeichneSenden();
+    });
+    links.appendChild(c);
+  }
+  k.appendChild(links);
+  var rechts = el("div");
+  var kopf = "Rechnung " + (r.rechnungsnummer || "?") + (r.datum ? " vom " + r.datum : "") +
+             (r.betrag ? ", " + r.betrag + " EUR" : "");
+  rechts.appendChild(el("div", "kopf", kopf));
+  var an = r.mails.length ? r.mails.join(", ") : "kein Empfänger";
+  rechts.appendChild(el("div", "detail", "Kunde " + (r.kundennummer || "?") + (r.kundenname ? " (" + r.kundenname + ")" : "") + " an " + an));
+  rechts.appendChild(el("div", "detail", "Auf der Rechnung: " + (r.auf_rechnung.join(", ") || "kein Name gefunden") + ". Datei: " + r.datei + ", " + r.seiten + (r.seiten === 1 ? " Seite" : " Seiten")));
+  if (r.protokoll && art !== "bereit")
+    rechts.appendChild(el("div", "detail", "Protokoll: " + r.protokoll.status + " am " + r.protokoll.zeit +
+      (r.protokoll.empfaenger ? " an " + r.protokoll.empfaenger : "") + (r.protokoll.meldung ? " (" + r.protokoll.meldung + ")" : "")));
+  r.fehler.forEach(function (f) { rechts.appendChild(el("div", "grund", f)); });
+  r.hinweise.forEach(function (h) { rechts.appendChild(el("div", "hinweis", "Hinweis: " + h)); });
+  if (art === "erneut") rechts.appendChild(el("div", "hinweis", "Haken setzen = diese Rechnung geht noch einmal raus."));
+  k.appendChild(rechts);
+  return k;
+}
+
+function zeichneListen() {
+  var box = $("listen");
+  box.textContent = "";
+  var gruppen = [["bereit", "Bereit zum Senden", "bereit"], ["klaeren", "Erst klären, wird nicht gesendet", "klaeren"],
+                 ["unklar", "Unklar: bitte im Postfach nachsehen, ob die Mail raus ist", "erneut"],
+                 ["gesendet", "Schon gesendet", "erneut"]];
+  var da = {};
+  S.rechnungen.forEach(function (r) { da[r.id] = true; });
+  Object.keys(gewaehlt).forEach(function (i) { if (!da[i]) delete gewaehlt[i]; });
+  Object.keys(erneut).forEach(function (i) { if (!da[i]) delete erneut[i]; });
+  gruppen.forEach(function (g) {
+    var liste = S.rechnungen.filter(function (r) { return r.status === g[0]; });
+    if (!liste.length) return;
+    box.appendChild(el("h3", "", g[1] + " (" + liste.length + ")"));
+    liste.forEach(function (r) { box.appendChild(karte(r, g[2])); });
+  });
+  $("liste-info").textContent = S.ordner
+    ? (S.rechnungen.length ? S.rechnungen.length + " PDFs, eingelesen " + S.eingelesen + " Uhr." : "In diesem Ordner liegen keine PDFs.")
+    : "Erst oben einen Ordner wählen.";
+}
+
+function auswahl() {
+  var ids = [], nochmal = [];
+  S.rechnungen.forEach(function (r) {
+    if (r.status === "bereit" && gewaehlt[r.id] !== false) ids.push(r.id);
+    if ((r.status === "gesendet" || r.status === "unklar") && erneut[r.id] === true) { ids.push(r.id); nochmal.push(r.id); }
+  });
+  return { ids: ids, erneut: nochmal };
+}
+
+function zeichneSenden() {
+  var a = auswahl(), laeuft = S.lauf.aktiv;
+  $("sende-form").classList.toggle("versteckt", laeuft);
+  $("lauf").classList.toggle("versteckt", !laeuft);
+  var grund = "";
+  if (S.einstellungen.fehler.length) grund = "Erst die Einstellungen in Ordnung bringen.";
+  else if (!S.mailtext.freigegeben) grund = "Erst den Mailtext speichern und freigeben (Schritt 2).";
+  else if (!a.ids.length) grund = "Keine Rechnung ausgewählt.";
+  $("k-senden").textContent = a.ids.length === 1 ? "1 Rechnung senden" : a.ids.length + " Rechnungen senden";
+  $("k-senden").disabled = beschaeftigt || !!grund;
+  var lesbar = S.rechnungen.some(function (r) { return r.lesbar; });
+  $("k-test").disabled = beschaeftigt || !!S.einstellungen.fehler.length || !lesbar;
+  $("sende-hinweis").textContent = grund || ("Jede Rechnung geht als eigene Mail an den Kunden aus der Tabelle" +
+    (S.einstellungen.kopie ? ", eine Blindkopie an " + S.einstellungen.adresse + "." : "."));
+  ["k-ordner", "k-einlesen", "k-text"].forEach(function (i) { $(i).disabled = beschaeftigt || laeuft; });
+  if (laeuft) {
+    $("lauf-text").textContent = (S.lauf.test ? "Testmail wird gesendet" : "Versand läuft") + ": " + S.lauf.erledigt + " von " + S.lauf.gesamt;
+    $("lauf-balken").style.width = (S.lauf.gesamt ? Math.round(100 * S.lauf.erledigt / S.lauf.gesamt) : 0) + "%";
+  }
+  var e = $("ergebnis");
+  e.textContent = "";
+  if (!S.lauf.ende && !laeuft) return;
+  if (S.lauf.fehler) e.appendChild(kasten("rot", S.lauf.fehler));
+  var zahl = {};
+  S.lauf.ergebnisse.forEach(function (x) { zahl[x.status] = (zahl[x.status] || 0) + 1; });
+  if (S.lauf.ende) {
+    var teile = Object.keys(zahl).map(function (k) { return zahl[k] + " " + k; });
+    e.appendChild(kasten(zahl.gesendet && !S.lauf.fehler && Object.keys(zahl).length === 1 ? "gruen" : "gelb",
+      (S.lauf.test ? "Testmail" : "Versand") + " beendet um " + S.lauf.ende.slice(11) + " Uhr: " + (teile.join(", ") || "nichts gesendet")));
+  }
+  S.lauf.ergebnisse.forEach(function (x) {
+    var k = el("div", "karte");
+    k.appendChild(el("div"));
+    var r = el("div");
+    var kopf = el("div", "kopf");
+    kopf.appendChild(el("span", "marke " + (x.status === "gesendet" ? "gruen" : x.status === "ausgelassen" ? "gelb" : "rot"), x.status));
+    kopf.appendChild(document.createTextNode(" " + x.datei));
+    r.appendChild(kopf);
+    if (x.empfaenger) r.appendChild(el("div", "detail", "an " + x.empfaenger));
+    if (x.meldung) r.appendChild(el("div", "detail", x.meldung));
+    k.appendChild(r);
+    e.appendChild(k);
+  });
+}
+
+function zeichne() {
+  $("version").textContent = "Version " + S.version;
+  $("k-beenden").disabled = S.lauf.aktiv;
+  $("wer").textContent = S.einstellungen.name + (S.einstellungen.adresse ? ", " + S.einstellungen.adresse : "");
+  $("ordner").textContent = S.ordner || "noch kein Ordner gewählt";
+  $("kunden-info").textContent = S.kunden.anzahl + " gültige Kunden in " + S.kunden.datei;
+  if (!textGeladen) {
+    $("betreff").value = S.mailtext.betreff;
+    $("text").value = S.mailtext.text;
+    var p = $("platzhalter");
+    p.textContent = "";
+    S.mailtext.platzhalter.forEach(function (n) { p.appendChild(el("span", "platz", "{" + n + "}")); });
+    textGeladen = true;
+  }
+  var geaendert = $("betreff").value !== S.mailtext.betreff || $("text").value !== S.mailtext.text;
+  var frei = S.mailtext.freigegeben;
+  $("text-marke").textContent = frei ? (geaendert ? "Änderung nicht gespeichert" : "freigegeben") : "noch nicht freigegeben";
+  $("text-marke").className = "marke " + (frei && !geaendert ? "gruen" : "gelb");
+  $("text-hinweis").textContent = frei
+    ? "Gesendet wird immer der zuletzt gespeicherte Text" + (S.mailtext.gespeichert ? " (vom " + S.mailtext.gespeichert + ")." : ".")
+    : "Das hier ist nur ein Vorschlag. Bitte lesen, anpassen und einmal speichern. Vorher wird nichts an Kunden gesendet.";
+  zeichneMeldungen();
+  zeichneVorschau();
+  zeichneListen();
+  zeichneSenden();
+}
+
+function lade() {
+  return ruf("/api/stand").then(function (s) {
+    S = s;
+    zeichne();
+    if (S.lauf.aktiv && !takt) takt = setInterval(lade, 1000);
+    if (!S.lauf.aktiv && takt) { clearInterval(takt); takt = null; }
+  }).catch(function (e) { melde("rot", e.message); });
+}
+
+function tat(weg, daten, danach) {
+  if (beschaeftigt) return;
+  beschaeftigt = true;
+  melde();
+  if (S) zeichneSenden();
+  ruf(weg, daten).then(function (j) { if (danach) danach(j); }, function (e) { melde("rot", e.message); })
+    .then(function () { beschaeftigt = false; return lade(); });
+}
+
+$("k-ordner").addEventListener("click", function () {
+  melde("gelb", "Das Auswahlfenster ist offen. Es liegt manchmal hinter dem Browser.");
+  beschaeftigt = true; zeichneSenden();
+  ruf("/api/ordner-waehlen", {}).then(function () { melde(); }, function (e) { melde("rot", e.message); })
+    .then(function () { beschaeftigt = false; return lade(); });
+});
+$("k-einlesen").addEventListener("click", function () { tat("/api/einlesen", {}); });
+$("k-kunden").addEventListener("click", function () {
+  tat("/api/kunden-oeffnen", {}, function () { melde("gelb", "Die Kundentabelle öffnet sich im Tabellenprogramm (z.B. Excel). Nach dem Speichern dort schließen und hier auf Neu einlesen klicken."); });
+});
+$("k-text").addEventListener("click", function () {
+  tat("/api/mailtext", { betreff: $("betreff").value, text: $("text").value }, function () { textGeladen = false; });
+});
+["betreff", "text"].forEach(function (i) { $(i).addEventListener("input", function () { if (S) zeichne(); }); });
+
+function sende(test) {
+  var a = auswahl(), pw = $("passwort").value;
+  if (!pw) { melde("rot", "Bitte das Mail-Passwort eintippen."); $("passwort").focus(); return; }
+  var daten;
+  if (test) {
+    var r = S.rechnungen.filter(function (x) { return a.ids.indexOf(x.id) >= 0 && x.lesbar; })[0] ||
+            S.rechnungen.filter(function (x) { return x.lesbar; })[0];
+    daten = { ids: [r.id], erneut: [], passwort: pw, test: true };
+  } else {
+    var frage = a.ids.length + (a.ids.length === 1 ? " Rechnung" : " Rechnungen") + " jetzt an die Kunden senden?" +
+                (a.erneut.length ? "\n\nAchtung: " + a.erneut.length + " davon gehen NOCH EINMAL raus." : "");
+    if (!window.confirm(frage)) return;
+    daten = { ids: a.ids, erneut: a.erneut, passwort: pw, test: false };
+  }
+  $("passwort").value = "";
+  tat("/api/senden", daten, function () { erneut = {}; });
+}
+$("k-senden").addEventListener("click", function () { sende(false); });
+$("k-test").addEventListener("click", function () { sende(true); });
+$("k-abbruch").addEventListener("click", function () {
+  ruf("/api/abbrechen", {}).catch(function (e) { melde("rot", e.message); });
+});
+$("k-beenden").addEventListener("click", function () {
+  if (S && S.lauf.aktiv) { melde("rot", "Gerade läuft ein Versand. Erst abwarten oder abbrechen."); return; }
+  ruf("/api/beenden", {}).then(function () {
+    if (takt) { clearInterval(takt); takt = null; }
+    document.querySelectorAll(".rahmen > section, #meldungen, header .zeile").forEach(function (e) { e.classList.add("versteckt"); });
+    $("beendet").classList.remove("versteckt");
+  }, function (e) { melde("rot", e.message); });
+});
+
+lade();
+</script>
+</body>
+</html>
