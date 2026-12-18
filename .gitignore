@@ -9,6 +9,11 @@ _alt/
 .env
 kunden.xlsx
 einstellungen.ini
+anmeldung.json
+vorgabe.json
+zugang.dat
 daten/
+Daten/
+lib/
 *.pdf
 *.csv

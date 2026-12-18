@@ -5,6 +5,7 @@ permissions:
 jobs:
   pruefstand:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -12,3 +13,4 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - run: python tests/pruefstand.py
+      - run: python tests/sabotage.py -j 4

@@ -3,273 +3,524 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; connect-src 'self'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="rv-token" content="">
 <title>Rechnungsversand</title>
+<link rel="icon" href="/symbol.ico">
 <style>
-:root{
-  --asphalt:#ffffff; --bahn:#f1f1ee; --bahn2:#ffffff; --feld:#dadad4;
-  --text:#16171a; --leise:#5d6168; --gelb:#f4c20d; --gelbtext:#7a5800;
-  --rot:#c5281c; --gruen:#0f7a4d; --blau:#003399;
+:root {
+  color-scheme: light dark;
+  --bg: #f4f5f8; --flaeche: #ffffff; --flaeche2: #f8f9fb; --linie: #e6e8ee; --linie2: #d5d9e2;
+  --text: #171a21; --text2: #5b6272; --text3: #666d7c;
+  --akzent: #4f46e5; --akzent2: #4338ca; --knopf: #4f46e5; --knopf2: #4338ca; --akzent-hell: #eef0ff;
+  --gruen: #0f7850; --gruen-hell: #e6f6ee; --gelb: #a15c07; --gelb-hell: #fdf3e2;
+  --rot: #c0262d; --rot-hell: #fdecec; --grau-hell: #eef0f4;
+  --schatten: 0 1px 2px rgba(16,24,40,.05), 0 1px 3px rgba(16,24,40,.06);
+  --schatten2: 0 12px 32px -8px rgba(16,24,40,.18), 0 4px 8px -4px rgba(16,24,40,.08);
+  --r: 14px;
 }
-*{box-sizing:border-box}
-html{background:var(--asphalt)}
-body{margin:0;color:var(--text);font:17px/1.45 "Bahnschrift","DIN Alternate","DIN Condensed","Arial Narrow",Arial,sans-serif}
-.rahmen{max-width:1080px;margin:0 auto;padding:26px 22px 80px}
-header{display:flex;flex-wrap:wrap;gap:10px 26px;align-items:flex-end;justify-content:space-between;margin-bottom:22px}
-h1{font-size:40px;line-height:1;margin:0;letter-spacing:.5px;text-transform:uppercase}
-h1 span{background:var(--gelb);padding:2px 10px;border-radius:8px}
-.wer{color:var(--leise);font-size:15px;text-align:right}
-h2{font-size:22px;margin:0 0 12px;text-transform:uppercase;letter-spacing:.4px;display:flex;align-items:center;gap:10px}
-h2 b{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:var(--blau);color:#fff;font-size:17px}
-section{background:var(--bahn);border-radius:14px;padding:20px 22px;margin-bottom:18px}
-p{margin:0 0 10px}
-.leise{color:var(--leise);font-size:15px}
-.zeile{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:11px 18px;cursor:pointer;background:var(--feld);color:var(--text)}
-button.haupt{background:var(--gelb)}
-button.still{background:var(--bahn2)}
-button.gefahr{background:var(--rot);color:#fff}
-button:disabled{opacity:.45;cursor:not-allowed}
-button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--blau);outline-offset:2px}
-input[type=text],input[type=password],textarea{font:inherit;width:100%;padding:10px 12px;border:2px solid var(--feld);border-radius:10px;background:var(--bahn2);color:var(--text)}
-textarea{min-height:230px;resize:vertical;font-family:Consolas,"Courier New",monospace;font-size:15px}
-label{display:block;font-weight:700;margin:12px 0 5px}
-.pfad{background:var(--bahn2);border-radius:10px;padding:10px 12px;margin-bottom:12px;word-break:break-all;font-family:Consolas,"Courier New",monospace;font-size:15px}
-.meldung{border-radius:12px;padding:12px 16px;margin-bottom:12px;background:var(--bahn2)}
-.meldung.rot{background:#fbe4e1;color:#7d150d}
-.meldung.gelb{background:#fdf2c4;color:var(--gelbtext)}
-.meldung.gruen{background:#dcf3e8;color:#0a5536}
-.meldung ul{margin:6px 0 0;padding-left:20px}
-.spalten{display:grid;grid-template-columns:1fr 1fr;gap:18px}
-@media(max-width:820px){.spalten{grid-template-columns:1fr}.wer{text-align:left}}
-.vorschau{background:var(--bahn2);border-radius:10px;padding:14px 16px;white-space:pre-wrap;word-break:break-word;font-size:15px;min-height:230px}
-.vorschau strong{display:block;margin-bottom:10px}
-.marke{display:inline-block;border-radius:8px;padding:2px 9px;font-size:14px;font-weight:700;background:var(--feld)}
-.marke.gruen{background:var(--gruen);color:#fff}
-.marke.rot{background:var(--rot);color:#fff}
-.marke.gelb{background:var(--gelb)}
-h3{font-size:18px;margin:18px 0 8px;text-transform:uppercase;letter-spacing:.3px}
-.karte{background:var(--bahn2);border-radius:12px;padding:12px 14px;margin-bottom:8px;display:grid;grid-template-columns:34px 1fr;gap:6px 10px;align-items:start}
-.karte input[type=checkbox]{width:22px;height:22px;margin-top:3px;accent-color:var(--blau)}
-.karte .kopf{font-weight:700}
-.karte .detail{font-size:15px;color:var(--leise);word-break:break-word}
-.karte .grund{font-size:15px;color:#7d150d}
-.karte .hinweis{font-size:15px;color:var(--gelbtext)}
-.balken{height:14px;border-radius:7px;background:var(--feld);overflow:hidden;margin:10px 0}
-.balken i{display:block;height:100%;width:0;background:var(--gruen)}
-.platz{font-family:Consolas,"Courier New",monospace;font-size:14px;background:var(--bahn2);border-radius:6px;padding:1px 6px;margin:0 4px 4px 0;display:inline-block}
-.versteckt{display:none}
-.kopf-rechts{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
-.zeile.ende{justify-content:flex-end;align-items:center;margin:0}
-@media(max-width:820px){.kopf-rechts{align-items:flex-start}}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1115; --flaeche: #171a21; --flaeche2: #1c2029; --linie: #272c37; --linie2: #343a47;
+    --text: #eceef3; --text2: #a3aab8; --text3: #8d95a5;
+    --akzent: #7c83ff; --akzent2: #9aa0ff; --knopf: #5558e3; --knopf2: #6468ea; --akzent-hell: #23264a;
+    --gruen: #3ecf8e; --gruen-hell: #14281f; --gelb: #f0b357; --gelb-hell: #2c2414;
+    --rot: #ff6b6b; --rot-hell: #301a1c; --grau-hell: #222733;
+    --schatten: 0 1px 2px rgba(0,0,0,.3); --schatten2: 0 16px 40px -8px rgba(0,0,0,.6);
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; overflow-wrap: break-word; }
+button, input, textarea, select { font: inherit; color: inherit; }
+.app { display: grid; grid-template-columns: 248px 1fr; height: 100vh; }
+
+/* Seitenleiste */
+nav.leiste { background: var(--flaeche); border-right: 1px solid var(--linie); display: flex; flex-direction: column; padding: 22px 14px; gap: 4px; }
+.marke-kopf { display: flex; align-items: center; gap: 11px; padding: 0 10px 22px; }
+.marke-kopf img { width: 34px; height: 34px; }
+.marke-kopf b { font-size: 16px; font-weight: 650; letter-spacing: -.01em; display: block; line-height: 1.2; }
+.marke-kopf span { font-size: 12px; color: var(--text3); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
+.nav-knopf { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: none; padding: 10px 12px; border-radius: 10px; cursor: pointer; color: var(--text2); font-weight: 500; text-align: left; transition: background .15s, color .15s; }
+.nav-knopf:hover { background: var(--flaeche2); color: var(--text); }
+.nav-knopf.an { background: var(--akzent-hell); color: var(--akzent); }
+.nav-knopf svg { width: 20px; height: 20px; flex: none; }
+.nav-knopf .zahl { margin-left: auto; font-size: 12px; background: var(--grau-hell); color: var(--text2); border-radius: 99px; padding: 1px 8px; }
+.nav-knopf.an .zahl { background: var(--flaeche); color: var(--akzent); }
+.leiste .unten { margin-top: auto; padding: 12px; font-size: 12px; color: var(--text3); display: flex; align-items: center; gap: 8px; }
+.punkt { width: 8px; height: 8px; border-radius: 50%; background: var(--gruen); box-shadow: 0 0 0 3px var(--gruen-hell); }
+
+/* Hauptbereich */
+main { overflow-y: auto; scrollbar-gutter: stable; min-width: 0; display: flex; flex-direction: column; }
+.innen { flex: 1 0 auto; width: 100%; max-width: 920px; margin: 0 auto; padding: 36px 40px 48px; }
+h1 { font-size: 26px; font-weight: 650; letter-spacing: -.02em; margin: 0 0 4px; }
+.unterzeile { color: var(--text2); margin: 0 0 28px; }
+h2 { font-size: 17px; font-weight: 620; margin: 0 0 4px; letter-spacing: -.01em; }
+.leise { color: var(--text2); font-size: 14px; }
+.ganz-leise { color: var(--text3); font-size: 13px; }
+
+.karte { background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--r); box-shadow: var(--schatten); padding: 24px; margin-bottom: 18px; }
+
+/* Schritte */
+.schritte { display: flex; align-items: center; gap: 10px; margin: 0 0 28px; }
+.schritt { display: flex; align-items: center; gap: 10px; border: 0; background: none; padding: 0; cursor: pointer; color: var(--text3); font-weight: 550; font-size: 14px; }
+.schritt[disabled] { cursor: default; }
+.schritt i svg { width: 16px; height: 16px; }
+.schritt i { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 13px; border: 1.5px solid var(--linie2); background: var(--flaeche); transition: all .2s; }
+.schritt.an { color: var(--text); }
+.schritt.an i { background: var(--akzent); border-color: var(--akzent); color: #fff; box-shadow: 0 0 0 4px var(--akzent-hell); }
+.schritt.fertig { color: var(--text2); }
+.schritt.fertig i { background: var(--akzent-hell); border-color: transparent; color: var(--akzent); }
+.strich { flex: 1; height: 1.5px; background: var(--linie2); max-width: 80px; }
+
+/* Knöpfe */
+.knopf { display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--linie2); background: var(--flaeche); color: var(--text); padding: 9px 16px; border-radius: 10px; font-weight: 550; cursor: pointer; transition: all .15s; white-space: nowrap; }
+.knopf:hover:not([disabled]) { background: var(--flaeche2); border-color: var(--text3); }
+.knopf.haupt { background: var(--knopf); border-color: var(--knopf); color: #fff; box-shadow: 0 1px 2px rgba(79,70,229,.3); }
+.knopf.haupt:hover:not([disabled]) { background: var(--knopf2); border-color: var(--knopf2); }
+.knopf.gross { padding: 13px 22px; font-size: 16px; border-radius: 12px; }
+.knopf.gefahr { color: var(--rot); }
+.knopf.gefahr:hover:not([disabled]) { background: var(--rot-hell); border-color: var(--rot); }
+.knopf.ohne { white-space: normal; text-align: left; border-color: transparent; background: none; color: var(--akzent); padding: 6px 10px; }
+.knopf.ohne:hover:not([disabled]) { background: var(--akzent-hell); border-color: transparent; }
+.knopf[disabled] { opacity: .45; cursor: not-allowed; }
+.knopf svg { width: 18px; height: 18px; }
+.reihe { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.reihe > h2, .reihe > h3, .dialog .reihe > h2, .vorschau-teil .reihe > h3 { margin: 0; }
+.rechts { margin-left: auto; }
+
+/* Leerer Zustand / Laden */
+.leer { text-align: center; padding: 56px 24px; }
+.leer .kreis { width: 72px; height: 72px; border-radius: 22px; background: var(--akzent-hell); color: var(--akzent); display: grid; place-items: center; margin: 0 auto 20px; }
+.leer .kreis svg { width: 34px; height: 34px; }
+.leer h2 { font-size: 20px; margin-bottom: 6px; }
+.leer p { color: var(--text2); max-width: 420px; margin: 0 auto 24px; }
+.ordner-zeile { display: flex; align-items: center; gap: 14px; }
+.ordner-zeile .symbol { width: 44px; height: 44px; border-radius: 12px; background: var(--akzent-hell); color: var(--akzent); display: grid; place-items: center; flex: none; }
+.ordner-zeile .symbol svg { width: 22px; height: 22px; }
+.ordner-zeile .pfad { font-size: 13px; color: var(--text3); word-break: break-all; }
+
+/* Übersicht-Kacheln */
+.kacheln { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 22px; }
+.kacheln.vier { grid-template-columns: repeat(4, 1fr); }
+.kachel { background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--r); padding: 16px 18px; box-shadow: var(--schatten); }
+.kachel b { font-size: 28px; font-weight: 650; letter-spacing: -.02em; display: block; line-height: 1.15; }
+.kachel span { font-size: 13px; color: var(--text2); }
+.kachel.gruen b { color: var(--gruen); } .kachel.gelb b { color: var(--gelb); } .kachel.grau b { color: var(--text3); }
+
+/* Listen */
+.gruppe { margin-bottom: 22px; }
+.gruppe-kopf { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin: 0 0 10px; font-weight: 600; font-size: 14px; }
+.gruppe-kopf .knopf { margin-left: auto; padding-right: 0; }
+.gruppe-kopf .leise { font-weight: 400; }
+.liste { background: var(--flaeche); border: 1px solid var(--linie); border-radius: var(--r); box-shadow: var(--schatten); overflow: hidden; }
+.eintrag { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 14px; align-items: start; padding: 14px 18px; border-top: 1px solid var(--linie); }
+.eintrag:first-child { border-top: 0; }
+.eintrag.klick { cursor: pointer; }
+.eintrag.klick:hover { background: var(--flaeche2); }
+.eintrag .titel { font-weight: 600; }
+.eintrag .zeile2 { font-size: 13px; color: var(--text2); margin-top: 1px; word-break: break-word; }
+.eintrag .betrag { font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.eintrag .grund { font-size: 13px; color: var(--rot); margin-top: 6px; display: flex; gap: 6px; }
+.eintrag .hinw { font-size: 13px; color: var(--gelb); margin-top: 6px; }
+.eintrag .aktion { margin-top: 8px; }
+.ico-status { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; margin-top: 1px; }
+.ico-status svg { width: 14px; height: 14px; }
+.ico-status.gruen { background: var(--gruen-hell); color: var(--gruen); }
+.ico-status.gelb { background: var(--gelb-hell); color: var(--gelb); }
+.ico-status.rot { background: var(--rot-hell); color: var(--rot); }
+.ico-status.grau { background: var(--grau-hell); color: var(--text3); }
+
+/* Häkchen */
+.haken { appearance: none; width: 20px; height: 20px; border: 1.5px solid var(--linie2); border-radius: 6px; margin: 2px 0 0; cursor: pointer; display: grid; place-items: center; background: var(--flaeche); transition: all .12s; }
+.haken:checked { background: var(--akzent); border-color: var(--akzent); }
+.haken:checked::after { content: ""; width: 10px; height: 6px; border: 2px solid #fff; border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px); }
+
+/* Pillen */
+.pille { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 2px 9px; border-radius: 99px; white-space: nowrap; }
+.pille.gruen { background: var(--gruen-hell); color: var(--gruen); }
+.pille.gelb { background: var(--gelb-hell); color: var(--gelb); }
+.pille.rot { background: var(--rot-hell); color: var(--rot); }
+.pille.grau { background: var(--grau-hell); color: var(--text2); }
+
+/* Fußleiste */
+/* steht als Leiste am unteren Rand, Inhalt auf einer Linie mit den Karten (920 px minus Rand) */
+.fuss { position: sticky; bottom: 0; z-index: 5; padding: 14px max(40px, calc((100% - 840px) / 2)); background: var(--bg); border-top: 1px solid var(--linie); display: flex; align-items: center; gap: 12px; }
+
+/* Formulare */
+label.feld { display: block; margin-bottom: 16px; }
+label.feld > span { display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px; color: var(--text); }
+label.feld > small { display: block; font-size: 12px; color: var(--text3); margin-top: 5px; }
+input.eingabe, textarea.eingabe, select.eingabe { width: 100%; border: 1px solid var(--linie2); background: var(--flaeche); border-radius: 10px; padding: 10px 12px; outline: none; transition: border-color .15s, box-shadow .15s; }
+input.eingabe:focus, textarea.eingabe:focus, select.eingabe:focus { border-color: var(--akzent); box-shadow: 0 0 0 4px var(--akzent-hell); }
+textarea.eingabe { min-height: 330px; resize: vertical; line-height: 1.55; }
+.zwei { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+.zwei.port { grid-template-columns: 88px minmax(0, 1fr); gap: 12px; }
+.schalter { display: flex; align-items: center; gap: 12px; cursor: pointer; user-select: none; margin-bottom: 16px; }
+.schalter input { appearance: none; width: 40px; height: 24px; border-radius: 99px; background: var(--linie2); position: relative; cursor: pointer; transition: background .2s; flex: none; margin: 0; }
+.schalter input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .2s; }
+.schalter input:checked { background: var(--akzent); }
+.schalter input:checked::after { transform: translateX(16px); }
+.schalter b { font-weight: 550; display: block; } .schalter small { color: var(--text3); font-size: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -6px 0 16px; }
+.chip { border: 1px solid var(--linie2); background: var(--flaeche2); border-radius: 99px; padding: 3px 10px; font-size: 12px; cursor: pointer; color: var(--text2); }
+.chip:hover { border-color: var(--akzent); color: var(--akzent); }
+.chip.filter { padding: 6px 12px; font-size: 13px; }
+.chip.filter.an, .chip.filter.an:hover { background: var(--knopf); border-color: var(--knopf); color: #fff; }
+.filterzeile { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 18px; }
+.filterzeile .reihe { flex: 1 1 100%; }
+.filterzeile select.eingabe { width: 0; min-width: 160px; flex: 1 1 0; padding: 8px 10px; }
+.vorschau { background: var(--flaeche2); border: 1px solid var(--linie); border-radius: 12px; padding: 18px; white-space: pre-wrap; font-size: 14px; line-height: 1.6; }
+.vorschau .betreff { font-weight: 650; display: block; margin-bottom: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--linie); white-space: normal; }
+.vorschau .anhang { display: inline-flex; align-items: center; gap: 6px; margin-top: 14px; font-size: 13px; color: var(--text2); background: var(--flaeche); border: 1px solid var(--linie); border-radius: 8px; padding: 4px 10px; white-space: normal; }
+.vorschau .anhang svg { width: 15px; height: 15px; color: var(--rot); }
+.kopfzeilen { display: grid; grid-template-columns: 90px 1fr; gap: 4px 12px; font-size: 14px; margin: 14px 0; }
+.kopfzeilen b { color: var(--text2); font-weight: 600; }
+.etab { width: 100%; border-collapse: collapse; font-size: 13px; margin: 6px 0 14px; }
+.etab th, .etab td { padding: 5px 8px; border-bottom: 1px solid var(--linie); text-align: left; vertical-align: top; }
+.etab th:first-child, .etab td:first-child { padding-left: 0; }
+.etab th:last-child, .etab td:last-child { padding-right: 0; }
+.etab th { color: var(--text2); font-weight: 600; }
+.etab .zahl { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.etab tr.summe td { font-weight: 650; }
+.vorschau-teil { margin-top: 22px; }
+.vorschau-teil h3 { font-size: 15px; margin-bottom: 6px; }
+
+/* Suche + Tabelle */
+.suche { position: relative; flex: 1 1 240px; max-width: 440px; }
+.suche svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 17px; height: 17px; color: var(--text3); }
+.suche input { padding-left: 38px; }
+.kunde-av { width: 36px; height: 36px; border-radius: 10px; background: var(--akzent-hell); color: var(--akzent); display: grid; place-items: center; font-weight: 650; font-size: 13px; flex: none; }
+.eintrag.kunde { grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; }
+
+/* Hinweise oben */
+.banner { display: flex; gap: 12px; align-items: flex-start; border-radius: 12px; padding: 14px 16px; margin-bottom: 18px; font-size: 14px; border: 1px solid transparent; }
+.banner svg { width: 20px; height: 20px; flex: none; margin-top: 1px; }
+.banner.rot { background: var(--rot-hell); color: var(--rot); border-color: color-mix(in srgb, var(--rot) 25%, transparent); }
+.banner.gelb { background: var(--gelb-hell); color: var(--gelb); border-color: color-mix(in srgb, var(--gelb) 25%, transparent); }
+.banner.blau { background: var(--akzent-hell); color: var(--akzent); }
+.banner ul { margin: 4px 0 0; padding-left: 18px; }
+.banner .knopf { margin-top: 8px; }
+
+/* Fortschritt / Ergebnis */
+.fortschritt { height: 10px; background: var(--grau-hell); border-radius: 99px; overflow: hidden; margin: 18px 0 10px; }
+.fortschritt i { display: block; height: 100%; background: linear-gradient(90deg, var(--akzent), #8b5cf6); border-radius: 99px; transition: width .4s; }
+.gross-symbol { width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto 18px; }
+.gross-symbol svg { width: 38px; height: 38px; }
+.gross-symbol.gruen { background: var(--gruen-hell); color: var(--gruen); }
+.gross-symbol.gelb { background: var(--gelb-hell); color: var(--gelb); }
+.gross-symbol.blau { background: var(--akzent-hell); color: var(--akzent); }
+@keyframes drehen { to { transform: rotate(360deg); } }
+.dreht { animation: drehen 1s linear infinite; }
+
+/* Dialog */
+.schleier { position: fixed; inset: 0; background: rgba(15,17,21,.45); backdrop-filter: blur(3px); display: grid; place-items: center; z-index: 50; padding: 20px; animation: ein .15s ease-out; }
+.dialog { background: var(--flaeche); border-radius: 18px; box-shadow: var(--schatten2); width: 100%; max-width: 520px; max-height: calc(100vh - 40px); overflow-y: auto; padding: 28px; animation: hoch .2s ease-out; }
+.dialog.breit { max-width: 980px; }
+.dialog::-webkit-scrollbar { width: 12px; }
+.dialog::-webkit-scrollbar-track { margin: 16px 0; }
+.dialog::-webkit-scrollbar-thumb { background: var(--linie2); border-radius: 99px; border: 3px solid var(--flaeche); }
+.dialog h2 { font-size: 20px; margin-bottom: 4px; }
+.dialog .knoepfe { display: flex; gap: 10px; justify-content: flex-end; margin-top: 24px; }
+.dialog .knoepfe .links { margin-right: auto; }
+.fehlertext { color: var(--rot); background: var(--rot-hell); border-radius: 10px; padding: 10px 12px; font-size: 14px; margin-bottom: 14px; }
+@keyframes ein { from { opacity: 0; } }
+@keyframes hoch { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+
+/* Toast */
+.toasts { pointer-events: none; position: fixed; bottom: 88px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 60; align-items: center; }
+.toast { background: #171a21; color: #fff; padding: 11px 18px; border-radius: 12px; box-shadow: var(--schatten2); font-size: 14px; display: flex; gap: 10px; align-items: center; animation: hoch .2s ease-out; }
+.toast svg { width: 18px; height: 18px; color: #3ecf8e; }
+.toast.fehler svg { color: #ff6b6b; }
+
+/* Geführte Einrichtung */
+.app.nur-inhalt { grid-template-columns: 1fr; }
+.app.nur-inhalt nav.leiste { display: none; }
+.einr-leiste { display: flex; gap: 6px; margin-bottom: 30px; }
+.einr-leiste i { flex: 1; height: 5px; border-radius: 99px; background: var(--linie2); }
+.einr-leiste i.fertig { background: var(--akzent); opacity: .45; }
+.einr-leiste i.an { background: var(--akzent); }
+.einr-liste { margin: 10px 0 0; padding-left: 20px; line-height: 1.9; }
+
+.versteckt { display: none !important; }
+a { color: var(--akzent); font-weight: 600; }
+.ende-overlay { position: fixed; inset: 0; background: var(--bg); display: grid; place-items: center; z-index: 100; text-align: center; padding: 24px; }
+
+@media (max-width: 1000px) {
+  .zwei:has(> .port) { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (max-width: 760px) {
+  .nav-knopf { width: auto; flex: 1 1 auto; justify-content: center; gap: 6px; padding: 9px 6px; font-size: 13px; }
+  .nav-knopf svg { display: none; }
+  .nav-knopf .zahl { margin-left: 0; padding: 1px 6px; }
+  .app { grid-template-columns: 1fr; }
+  nav.leiste { flex-direction: row; padding: 10px; border-right: 0; border-bottom: 1px solid var(--linie); overflow-x: auto; }
+  .marke-kopf, .leiste .unten { display: none; }
+  .innen { padding: 24px 16px 40px; }
+  .kacheln { grid-template-columns: 1fr; }
+  .kacheln.vier { grid-template-columns: 1fr 1fr; }
+  .ordner-zeile { flex-wrap: wrap; }
+  .ordner-zeile > div:nth-child(2) { flex: 1 1 60% !important; }
+  .zwei { grid-template-columns: minmax(0, 1fr); }
+  .fuss { padding: 12px 16px; }
+}
 </style>
 </head>
 <body>
-<div class="rahmen">
-<header>
-  <h1><span>Rechnungs</span>versand</h1>
-  <div class="kopf-rechts">
-    <div class="wer" id="wer"></div>
-    <div class="zeile ende"><span class="leise" id="version"></span><button class="still" id="k-beenden">Programm beenden</button></div>
-  </div>
-</header>
-<div class="meldung gruen versteckt" id="beendet"><strong>Der Rechnungsversand ist beendet.</strong><p>Dieses Browserfenster kann geschlossen werden. Zum Weiterarbeiten wieder auf die Verknüpfung „Rechnungsversand“ klicken.</p></div>
-
-<div id="meldungen"></div>
-
-<section>
-  <h2><b>1</b>Ordner mit den Rechnungen</h2>
-  <div class="pfad" id="ordner">noch kein Ordner gewählt</div>
-  <div class="zeile">
-    <button class="haupt" id="k-ordner">Ordner wählen</button>
-    <button id="k-einlesen">Neu einlesen</button>
-    <button class="still" id="k-kunden">Kundentabelle öffnen</button>
-    <span class="leise" id="kunden-info"></span>
-  </div>
-</section>
-
-<section>
-  <h2><b>2</b>Mailtext <span class="marke" id="text-marke"></span></h2>
-  <p class="leise" id="text-hinweis"></p>
-  <div class="spalten">
-    <div>
-      <label for="betreff">Betreff</label>
-      <input type="text" id="betreff" maxlength="200" autocomplete="off">
-      <label for="text">Text</label>
-      <textarea id="text" maxlength="5000" spellcheck="true"></textarea>
-      <p class="leise" style="margin-top:8px">Platzhalter, die das Programm je Rechnung ausfüllt:<br><span id="platzhalter"></span></p>
-      <div class="zeile"><button class="haupt" id="k-text">Text speichern und freigeben</button><span class="leise" id="text-stand"></span></div>
-    </div>
-    <div>
-      <label>So kommt es beim Kunden an</label>
-      <div class="vorschau" id="vorschau"></div>
-    </div>
-  </div>
-</section>
-
-<section>
-  <h2><b>3</b>Rechnungen</h2>
-  <p class="leise" id="liste-info"></p>
-  <div id="listen"></div>
-</section>
-
-<section>
-  <h2><b>4</b>Senden</h2>
-  <div id="sende-form">
-    <label for="passwort">Mail-Passwort (wird nicht gespeichert)</label>
-    <input type="password" id="passwort" maxlength="200" autocomplete="off" style="max-width:420px">
-    <div class="zeile" style="margin-top:14px">
-      <button class="haupt" id="k-senden">Senden</button>
-      <button id="k-test">Testmail an die eigene Adresse</button>
-    </div>
-    <p class="leise" style="margin-top:10px" id="sende-hinweis"></p>
-  </div>
-  <div id="lauf" class="versteckt">
-    <p id="lauf-text"></p>
-    <div class="balken"><i id="lauf-balken"></i></div>
-    <button class="gefahr" id="k-abbruch">Abbrechen</button>
-  </div>
-  <div id="ergebnis"></div>
-</section>
+<div class="app">
+  <nav class="leiste">
+    <div class="marke-kopf"><img src="/symbol.ico" alt=""><div><b>Rechnungsversand</b><span id="firma"></span></div></div>
+    <button class="nav-knopf an" data-ansicht="senden"></button>
+    <button class="nav-knopf" data-ansicht="kunden"></button>
+    <button class="nav-knopf" data-ansicht="verlauf"></button>
+    <button class="nav-knopf" data-ansicht="einstellungen"></button>
+    <button class="nav-knopf" data-ansicht="hilfe"></button>
+    <div class="unten"><span class="punkt"></span><span>Bereit</span></div>
+  </nav>
+  <main><div class="innen" id="inhalt"></div></main>
 </div>
+<div class="toasts" id="toasts"></div>
 
 <script>
 "use strict";
 var TOKEN = document.querySelector('meta[name="rv-token"]').content;
-var S = null;            // letzter Stand vom Dienst
-var gewaehlt = {};       // id -> true/false, Auswahl in "Bereit"
-var erneut = {};         // id -> true, Haken "noch einmal senden"
-var textGeladen = false;
-var beschaeftigt = false;
-var takt = null;
-var $ = function (id) { return document.getElementById(id); };
+var WEB = !!document.querySelector('meta[name="rv-modus"][content="web"]');   // Web-Version (Meine Apps)
+var S = null, ansicht = "senden", schritt = 0, beschaeftigt = false, takt = null, beendet = false;
+var gewaehlt = {}, erneut = {}, gesehenEnde = null, kundenSuche = "", entwurf = null;
 
-function el(tag, klasse, text) {
+/* ---------- Symbole (feste SVGs) ---------- */
+var SYM = {
+  senden: '<path d="M22 2 11 13M22 2l-7 20-4-9-9-4 20-7z"/>',
+  kunden: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  einst: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  ordner: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+  usb: '<path d="M10 2h4v5h-4zM7 7h10v9a5 5 0 0 1-10 0z"/><path d="M12 21v1"/>',
+  haken: '<path d="M20 6 9 17l-5-5"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  warn: '<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0zM12 9v4M12 17h.01"/>',
+  info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
+  uhr: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+  frage: '<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  suche: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>',
+  pdf: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/>',
+  neu: '<path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
+  pfeil: '<path d="M5 12h14M12 5l7 7-7 7"/>',
+  zurueck: '<path d="M19 12H5M12 19l-7-7 7-7"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/>',
+  stift: '<path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  druck: '<path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v8H6z"/>',
+  lade: '<path d="M21 12a9 9 0 1 1-6.22-8.56"/>'
+};
+function sym(n, extra) {
+  var t = document.createElement("span");
+  t.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"' + (extra ? ' class="' + extra + '"' : '') + '>' + SYM[n] + '</svg>';
+  return t.firstChild;
+}
+
+/* ---------- kleine Helfer ---------- */
+function h(tag, attr) {
   var e = document.createElement(tag);
-  if (klasse) e.className = klasse;
-  if (text !== undefined) e.textContent = text;
+  if (attr) Object.keys(attr).forEach(function (k) {
+    var v = attr[k];
+    if (v === null || v === undefined || v === false) return;
+    if (k === "text") e.textContent = v;
+    else if (k === "class") e.className = v;
+    else if (k.slice(0, 2) === "on") e.addEventListener(k.slice(2), v);
+    else if (k === "value") e.value = v;
+    else if (k === "checked") e.checked = !!v;
+    else e.setAttribute(k, v === true ? "" : v);
+  });
+  for (var i = 2; i < arguments.length; i++) {
+    var c = arguments[i];
+    if (c === null || c === undefined || c === false) continue;
+    if (Array.isArray(c)) c.forEach(function (x) { if (x) e.appendChild(typeof x === "string" ? document.createTextNode(x) : x); });
+    else e.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+  }
   return e;
+}
+function knopf(text, art, wenn, symbol, aus) {
+  return h("button", { class: "knopf " + (art || ""), onclick: wenn, disabled: aus || beschaeftigt }, symbol ? sym(symbol) : null, text);
+}
+function mehrzahl(n, eins, viele) { return n + " " + (n === 1 ? eins : viele); }
+function geld(b) { return b ? b + " €" : ""; }
+function toast(text, fehler) {
+  var t = h("div", { class: "toast" + (fehler ? " fehler" : "") }, sym(fehler ? "warn" : "haken"), text);
+  document.getElementById("toasts").appendChild(t);
+  setTimeout(function () { t.remove(); }, fehler ? 6000 : 3200);
 }
 
 function ruf(weg, daten) {
-  var opt = { method: daten === undefined ? "GET" : "POST", cache: "no-store",
-              headers: { "X-RV-Token": TOKEN } };
-  if (daten !== undefined) {
-    opt.headers["Content-Type"] = "application/json";
-    opt.body = JSON.stringify(daten);
-  }
+  var opt = { method: daten === undefined ? "GET" : "POST", cache: "no-store", headers: { "X-RV-Token": TOKEN } };
+  if (daten !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(daten); }
   return fetch(weg, opt).then(function (r) {
+    if (WEB && r.status === 401) { zeigeBeendet(); throw new Error("Sitzung abgelaufen."); }
     return r.json().catch(function () { return { fehler: "Antwort nicht lesbar" }; }).then(function (j) {
       if (!r.ok) throw new Error(j.fehler || ("Fehler " + r.status));
       return j;
     });
-  }, function () { throw new Error("Das Programm antwortet nicht. Bitte auf die Verknüpfung „Rechnungsversand“ klicken, das startet es neu."); });
+  }, function () { zeigeBeendet(); throw new Error("Das Programm antwortet nicht."); });
+}
+function zeigeBeendet() {
+  if (beendet) return;
+  beendet = true;
+  document.body.appendChild(h("div", { class: "ende-overlay" }, h("div", null,
+    h("div", { class: "gross-symbol blau" }, sym("info")),
+    h("h2", { text: WEB ? "Bitte neu anmelden" : "Das Programm wurde beendet" }),
+    h("p", { class: "leise", text: WEB ? "Die Sitzung ist abgelaufen oder die Verbindung wurde unterbrochen." : "Bitte dieses Fenster schließen und den Rechnungsversand über das Symbol auf dem Desktop neu starten." }),
+    WEB ? h("a", { href: "/login", class: "knopf haupt", style: "text-decoration:none;margin-top:12px", text: "Neu anmelden" }) : null)));
 }
 
-var eigeneMeldung = null;
-function melde(art, text) { eigeneMeldung = text ? { art: art, text: text } : null; zeichneMeldungen(); }
-
-function kasten(art, titel, punkte) {
-  var k = el("div", "meldung " + art);
-  k.appendChild(el("strong", "", titel));
-  if (punkte && punkte.length) {
-    var ul = el("ul");
-    punkte.forEach(function (p) { ul.appendChild(el("li", "", p)); });
-    k.appendChild(ul);
-  }
-  return k;
-}
-
-function zeichneMeldungen() {
-  var m = $("meldungen");
-  m.textContent = "";
-  if (eigeneMeldung) m.appendChild(kasten(eigeneMeldung.art, eigeneMeldung.text));
-  if (!S) return;
-  if (S.einstellungen.fehler.length) m.appendChild(kasten("rot", "Einstellungen (Datei einstellungen.ini) sind noch nicht fertig:", S.einstellungen.fehler));
-  if (S.protokoll_fehler) m.appendChild(kasten("rot", S.protokoll_fehler));
-  if (S.lese_fehler) m.appendChild(kasten("rot", S.lese_fehler));
-  if (S.kunden.probleme.length) m.appendChild(kasten("gelb", "Kundentabelle: diese Zeilen gelten nicht, bis sie berichtigt sind:", S.kunden.probleme));
-}
-
-function werte(r) {
-  return { anrede: r.anrede || "Sehr geehrte Damen und Herren", name: r.kundenname, kundennummer: r.kundennummer,
-           rechnungsnummer: r.rechnungsnummer, rechnungsdatum: r.datum, zeitraum: r.zeitraum, betrag: r.betrag,
-           absender: S.einstellungen.name };
-}
-
-function fuelle(vorlage, w) {
-  return vorlage.replace(/\{([^{}]*)\}/g, function (ganz, name) {
-    return Object.prototype.hasOwnProperty.call(w, name) ? (w[name] || "") : ganz;
-  });
-}
-
-function zeichneVorschau() {
-  var v = $("vorschau");
-  v.textContent = "";
-  if (!S) return;
-  var r = S.rechnungen.filter(function (x) { return x.status === "bereit"; })[0] ||
-          S.rechnungen.filter(function (x) { return x.lesbar; })[0];
-  if (!r) { v.appendChild(el("span", "leise", "Die Vorschau erscheint, sobald eine lesbare Rechnung eingelesen ist.")); return; }
-  var w = werte(r);
-  v.appendChild(el("strong", "", "Betreff: " + fuelle($("betreff").value, w)));
-  v.appendChild(document.createTextNode(fuelle($("text").value, w)));
-  v.appendChild(el("div", "leise", "\nAnhang: " + r.datei));
-}
-
-function karte(r, art) {
-  var k = el("div", "karte");
-  var links = el("div");
-  if (art === "bereit" || art === "erneut") {
-    var c = el("input");
-    c.type = "checkbox";
-    c.checked = art === "bereit" ? gewaehlt[r.id] !== false : erneut[r.id] === true;
-    c.setAttribute("aria-label", (art === "bereit" ? "senden: " : "noch einmal senden: ") + r.datei);
-    c.addEventListener("change", function () {
-      if (art === "bereit") gewaehlt[r.id] = c.checked; else erneut[r.id] = c.checked;
-      zeichneSenden();
+/* ---------- Web: Hochladen, Sicherung herunterladen, Abmelden ---------- */
+function hochladen(dateien) {
+  var pdfs = Array.prototype.filter.call(dateien, function (f) { return /\.pdf$/i.test(f.name); });
+  if (!pdfs.length) { toast("Bitte PDF-Dateien auswählen.", true); return; }
+  beschaeftigt = true; zeichne();
+  var fertig = 0, fehler = [];
+  var kette = Promise.resolve();
+  pdfs.forEach(function (f) {
+    kette = kette.then(function () {
+      if (f.size > 20 * 1024 * 1024) { fehler.push(f.name + ": größer als 20 MB"); return; }
+      return fetch("/api/hochladen", { method: "POST", cache: "no-store", body: f,
+        headers: { "X-RV-Token": TOKEN, "Content-Type": "application/pdf", "X-Dateiname": encodeURIComponent(f.name) } })
+        .then(function (r) { return r.json().then(function (j) { if (!r.ok) fehler.push(f.name + ": " + (j.fehler || r.status)); else fertig++; }); },
+          function () { fehler.push(f.name + ": Verbindung unterbrochen"); });
     });
-    links.appendChild(c);
-  }
-  k.appendChild(links);
-  var rechts = el("div");
-  var kopf = "Rechnung " + (r.rechnungsnummer || "?") + (r.datum ? " vom " + r.datum : "") +
-             (r.betrag ? ", " + r.betrag + " EUR" : "");
-  rechts.appendChild(el("div", "kopf", kopf));
-  var an = r.mails.length ? r.mails.join(", ") : "kein Empfänger";
-  rechts.appendChild(el("div", "detail", "Kunde " + (r.kundennummer || "?") + (r.kundenname ? " (" + r.kundenname + ")" : "") + " an " + an));
-  rechts.appendChild(el("div", "detail", "Auf der Rechnung: " + (r.auf_rechnung.join(", ") || "kein Name gefunden") + ". Datei: " + r.datei + ", " + r.seiten + (r.seiten === 1 ? " Seite" : " Seiten")));
-  if (r.protokoll && art !== "bereit")
-    rechts.appendChild(el("div", "detail", "Protokoll: " + r.protokoll.status + " am " + r.protokoll.zeit +
-      (r.protokoll.empfaenger ? " an " + r.protokoll.empfaenger : "") + (r.protokoll.meldung ? " (" + r.protokoll.meldung + ")" : "")));
-  r.fehler.forEach(function (f) { rechts.appendChild(el("div", "grund", f)); });
-  r.hinweise.forEach(function (h) { rechts.appendChild(el("div", "hinweis", "Hinweis: " + h)); });
-  if (art === "erneut") rechts.appendChild(el("div", "hinweis", "Haken setzen = diese Rechnung geht noch einmal raus."));
-  k.appendChild(rechts);
-  return k;
-}
-
-function zeichneListen() {
-  var box = $("listen");
-  box.textContent = "";
-  var gruppen = [["bereit", "Bereit zum Senden", "bereit"], ["klaeren", "Erst klären, wird nicht gesendet", "klaeren"],
-                 ["unklar", "Unklar: bitte im Postfach nachsehen, ob die Mail raus ist", "erneut"],
-                 ["gesendet", "Schon gesendet", "erneut"]];
-  var da = {};
-  S.rechnungen.forEach(function (r) { da[r.id] = true; });
-  Object.keys(gewaehlt).forEach(function (i) { if (!da[i]) delete gewaehlt[i]; });
-  Object.keys(erneut).forEach(function (i) { if (!da[i]) delete erneut[i]; });
-  gruppen.forEach(function (g) {
-    var liste = S.rechnungen.filter(function (r) { return r.status === g[0]; });
-    if (!liste.length) return;
-    box.appendChild(el("h3", "", g[1] + " (" + liste.length + ")"));
-    liste.forEach(function (r) { box.appendChild(karte(r, g[2])); });
   });
-  $("liste-info").textContent = S.ordner
-    ? (S.rechnungen.length ? S.rechnungen.length + " PDFs, eingelesen " + S.eingelesen + " Uhr." : "In diesem Ordner liegen keine PDFs.")
-    : "Erst oben einen Ordner wählen.";
+  kette.then(function () { return ruf("/api/einlesen", {}); }).then(function () {
+    beschaeftigt = false; schritt = 2;
+    toast(mehrzahl(fertig, "Rechnung hochgeladen", "Rechnungen hochgeladen"));
+    if (fehler.length) toast(fehler.slice(0, 3).join(" · "), true);
+    return lade();
+  }, function (e) { beschaeftigt = false; toast(e.message, true); return lade(); });
+}
+function hochladenZone(gross) {
+  var eingabe = h("input", { type: "file", accept: "application/pdf,.pdf", multiple: true, class: "versteckt",
+    onchange: function (e) { hochladen(e.target.files); e.target.value = ""; } });
+  var zone = h("div", { class: "karte leer", style: "border:2px dashed var(--linie2);cursor:pointer" + (gross ? "" : ";padding:24px") },
+    h("div", { class: "kreis" }, sym("pdf")),
+    h("h2", { text: gross ? "Rechnungen hierher ziehen" : "Weitere Rechnungen hierher ziehen" }),
+    h("p", { text: "PDF-Dateien aus der Kasse oder vom USB-Stick ins Fenster ziehen – oder klicken und auswählen. Das Programm liest jede Rechnung und ordnet sie dem richtigen Kunden zu." }),
+    knopf("Dateien auswählen", "haupt" + (gross ? " gross" : ""), function (e) { e.stopPropagation(); eingabe.click(); }, "plus"), eingabe);
+  zone.addEventListener("click", function () { eingabe.click(); });
+  ["dragenter", "dragover"].forEach(function (a) { zone.addEventListener(a, function (e) { e.preventDefault(); zone.style.borderColor = "var(--akzent)"; }); });
+  zone.addEventListener("dragleave", function () { zone.style.borderColor = "var(--linie2)"; });
+  zone.addEventListener("drop", function (e) { e.preventDefault(); zone.style.borderColor = "var(--linie2)"; hochladen(e.dataTransfer.files); });
+  return zone;
+}
+function sicherungHerunterladen() {
+  fetch("/api/sicherung", { headers: { "X-RV-Token": TOKEN }, cache: "no-store" }).then(function (r) {
+    if (!r.ok) throw new Error("Sicherung ging nicht (" + r.status + ")");
+    var name = ((r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/) || [])[1] || "Rechnungsversand-Sicherung.zip";
+    return r.blob().then(function (b) {
+      var a = h("a", { href: URL.createObjectURL(b), download: name }); document.body.appendChild(a); a.click(); a.remove();
+      toast("Sicherung wird heruntergeladen"); lade();
+    });
+  }).catch(function (e) { toast(e.message, true); });
+}
+function pdfHerunterladen(id, weg) {
+  // Web: die fertige PDF (mit E-Rechnung), genau wie sie beim Kunden ankäme bzw. angekommen ist (Archiv)
+  return fetch(weg || "/api/vorschau-pdf", { method: "POST", cache: "no-store", body: JSON.stringify({ id: id }),
+    headers: { "X-RV-Token": TOKEN, "Content-Type": "application/json" } }).then(function (r) {
+    if (r.status === 401) { zeigeBeendet(); throw new Error("Sitzung abgelaufen."); }
+    if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.fehler || ("Fehler " + r.status)); });
+    var name = ((r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/) || [])[1] || "Vorschau.pdf";
+    return r.blob().then(function (blob) {
+      var url = URL.createObjectURL(blob);
+      var a = h("a", { href: url, download: name }); document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+    });
+  });
+}
+function abmelden() {
+  ruf("/logout", {}).then(function (j) { location.href = j.ziel || "/abgemeldet"; }, function () { location.href = "/abgemeldet"; });
 }
 
+function lade() {
+  return ruf("/api/stand").then(function (s) {
+    var erstesMal = !S;
+    if (s.verlauf === null) s.verlauf = S ? S.verlauf : [];
+    S = s;
+    if (erstesMal && !einrichtungOffen() && (S.einstellungen.fehler.length || !S.mailtext.freigegeben || verbindenOffen())) ansicht = "einstellungen";
+    zeichne();
+    if (S.lauf.aktiv && !takt) takt = setInterval(lade, 1000);
+    if (!S.lauf.aktiv && takt) { clearInterval(takt); takt = null; }
+  }).catch(function (e) { if (!beendet) toast(e.message, true); });
+}
+function tat(weg, daten, ok, fehlerZiel) {
+  if (beschaeftigt) return Promise.resolve();
+  beschaeftigt = true; if (S) zeichne();
+  return ruf(weg, daten).then(function (j) { beschaeftigt = false; if (ok) ok(j); return lade(); },
+    function (e) { beschaeftigt = false; if (fehlerZiel) fehlerZiel(e.message); else if (!beendet) toast(e.message, true); return lade(); });
+}
+
+/* ---------- Gerüst ---------- */
+function zeichne() {
+  if (!S) return;
+  document.getElementById("firma").textContent = S.einstellungen.name || "";
+  var test = S.einstellungen.server === "127.0.0.1" || S.einstellungen.server === "localhost";
+  var unten = document.querySelector(".leiste .unten");
+  unten.textContent = "";
+  unten.appendChild(h("span", { class: "punkt", style: test ? "background:var(--gelb);box-shadow:0 0 0 3px var(--gelb-hell)" : null }));
+  unten.appendChild(h("span", { style: test ? "color:var(--gelb);font-weight:600" : null, text: test ? "TESTMODUS – es geht keine Mail raus" : "Bereit" }));
+  if (WEB && S.benutzer) {
+    unten.style.flexWrap = "wrap";
+    unten.appendChild(h("div", { style: "flex-basis:100%;margin-top:6px;line-height:1.4" },
+      h("div", { style: "color:var(--text2);font-weight:600;overflow:hidden;text-overflow:ellipsis", text: S.benutzer.email }),
+      h("a", { href: "#", style: "font-weight:500", text: "Abmelden", onclick: function (e) { e.preventDefault(); abmelden(); } })));
+  }
+  var navs = document.querySelectorAll(".nav-knopf");
+  var texte = { senden: ["senden", "Versenden"], kunden: ["kunden", "Kunden"], verlauf: ["uhr", "Verlauf"],
+    einstellungen: ["einst", "Einstellungen"], hilfe: ["frage", "Hilfe"] };
+  navs.forEach(function (b) {
+    var a = b.getAttribute("data-ansicht");
+    b.textContent = "";
+    b.appendChild(sym(texte[a][0])); b.appendChild(document.createTextNode(texte[a][1]));
+    if (a === "kunden") b.appendChild(h("span", { class: "zahl", text: String(S.kunden.liste.length) }));
+    if (a === "einstellungen" && (S.einstellungen.fehler.length || !S.mailtext.freigegeben)) b.appendChild(h("span", { class: "zahl", text: "!" }));
+    b.classList.toggle("an", a === ansicht);
+  });
+  var ziel = document.getElementById("inhalt");
+  var fokus = document.activeElement && document.activeElement.id, pos = null;
+  if (fokus && document.activeElement.selectionStart !== undefined) pos = [document.activeElement.selectionStart, document.activeElement.selectionEnd];
+  ziel.textContent = "";
+  var einr = einrichtungOffen();
+  document.querySelector(".app").classList.toggle("nur-inhalt", einr && !einrPause);
+  if (einr && einrPause) ziel.appendChild(banner("blau", "Die Einrichtung ist noch nicht fertig.", null,
+    knopf("Weiter einrichten", "haupt", function () { einrPause = false; zeichne(); }, "pfeil")));
+  if (einr && !einrPause) ansichtEinrichtung(ziel);
+  else if (ansicht === "senden") ansichtSenden(ziel);
+  else if (ansicht === "kunden") ansichtKunden(ziel);
+  else if (ansicht === "verlauf") ansichtVerlauf(ziel);
+  else if (ansicht === "hilfe") ansichtHilfe(ziel);
+  else ansichtEinstellungen(ziel);
+  // Die Fußleiste steht neben dem Inhalt, nicht darin: so bleibt sie immer am unteren Rand.
+  var haupt = ziel.parentNode, altFuss = haupt.querySelector(".fuss:not(#inhalt .fuss)"), neuFuss = ziel.querySelector(".fuss");
+  if (altFuss) altFuss.remove();
+  if (neuFuss) haupt.appendChild(neuFuss);
+  if (fokus) { var f = document.getElementById(fokus); if (f) { f.focus(); if (pos && f.setSelectionRange) try { f.setSelectionRange(pos[0], pos[1]); } catch (e) {} } }
+}
+document.querySelectorAll(".nav-knopf").forEach(function (b) {
+  b.addEventListener("click", function () { ansicht = b.getAttribute("data-ansicht"); entwurf = null; zeichne(); document.querySelector("main").scrollTop = 0; });
+});
+
+function banner(art, titel, punkte, aktion) {
+  return h("div", { class: "banner " + art }, sym(art === "rot" ? "warn" : art === "gelb" ? "warn" : "info"),
+    h("div", null, h("strong", { text: titel }),
+      punkte && punkte.length === 1 ? h("div", { style: "margin-top:2px", text: punkte[0] }) :
+      punkte && punkte.length ? h("ul", null, punkte.map(function (p) { return h("li", { text: p }); })) : null,
+      aktion || null));
+}
+function allgemeineBanner(ziel) {
+  if (S.einstellungen.fehler.length)
+    ziel.appendChild(banner("gelb", "Die Einstellungen sind noch nicht fertig.", S.einstellungen.fehler.map(function (f) { return f.replace(/^einstellungen\.ini: /, ""); }),
+      ansicht !== "einstellungen" ? knopf("Zu den Einstellungen", "", function () { ansicht = "einstellungen"; zeichne(); }) : null));
+  if (S.protokoll_fehler) ziel.appendChild(banner("rot", S.protokoll_fehler));
+  if (S.lese_fehler) ziel.appendChild(banner("rot", S.lese_fehler));
+  var doppelt = !einrichtungOffen() && doppeltHinweis();
+  if (doppelt) ziel.appendChild(doppelt);
+}
+
+/* ---------- Versenden ---------- */
 function auswahl() {
   var ids = [], nochmal = [];
   S.rechnungen.forEach(function (r) {
@@ -278,142 +529,1482 @@ function auswahl() {
   });
   return { ids: ids, erneut: nochmal };
 }
+function gruppe(status) { return S.rechnungen.filter(function (r) { return r.status === status; }); }
 
-function zeichneSenden() {
-  var a = auswahl(), laeuft = S.lauf.aktiv;
-  $("sende-form").classList.toggle("versteckt", laeuft);
-  $("lauf").classList.toggle("versteckt", !laeuft);
-  var grund = "";
-  if (S.einstellungen.fehler.length) grund = "Erst die Einstellungen in Ordnung bringen.";
-  else if (!S.mailtext.freigegeben) grund = "Erst den Mailtext speichern und freigeben (Schritt 2).";
-  else if (!a.ids.length) grund = "Keine Rechnung ausgewählt.";
-  $("k-senden").textContent = a.ids.length === 1 ? "1 Rechnung senden" : a.ids.length + " Rechnungen senden";
-  $("k-senden").disabled = beschaeftigt || !!grund;
-  var lesbar = S.rechnungen.some(function (r) { return r.lesbar; });
-  $("k-test").disabled = beschaeftigt || !!S.einstellungen.fehler.length || !lesbar;
-  $("sende-hinweis").textContent = grund || ("Jede Rechnung geht als eigene Mail an den Kunden aus der Tabelle" +
-    (S.einstellungen.kopie ? ", eine Blindkopie an " + S.einstellungen.adresse + "." : "."));
-  ["k-ordner", "k-einlesen", "k-text"].forEach(function (i) { $(i).disabled = beschaeftigt || laeuft; });
-  if (laeuft) {
-    $("lauf-text").textContent = (S.lauf.test ? "Testmail wird gesendet" : "Versand läuft") + ": " + S.lauf.erledigt + " von " + S.lauf.gesamt;
-    $("lauf-balken").style.width = (S.lauf.gesamt ? Math.round(100 * S.lauf.erledigt / S.lauf.gesamt) : 0) + "%";
+function ansichtSenden(ziel) {
+  var lauf = S.lauf;
+  var zeigeErgebnis = lauf.aktiv || (lauf.ende && lauf.ende !== gesehenEnde);
+  if (zeigeErgebnis) schritt = 3;
+  else if (!schritt) schritt = S.rechnungen.length ? 2 : 1;
+  if (schritt > 1 && !S.ordner) schritt = 1;
+
+  ziel.appendChild(h("h1", { text: "Rechnungen versenden" }));
+  ziel.appendChild(h("p", { class: "unterzeile", text: "In drei Schritten: Rechnungen laden, kurz prüfen, abschicken." }));
+  var namen = ["Rechnungen laden", "Prüfen", "Senden"];
+  var leiste = h("div", { class: "schritte" });
+  namen.forEach(function (n, i) {
+    var nr = i + 1;
+    var erreichbar = !zeigeErgebnis && (nr === 1 || (S.ordner && (nr === 2 || auswahl().ids.length)));
+    leiste.appendChild(h("button", { class: "schritt" + (nr === schritt ? " an" : nr < schritt ? " fertig" : ""), disabled: !erreichbar,
+      onclick: function () { schritt = nr; zeichne(); } }, h("i", null, nr < schritt ? sym("haken") : String(nr)), n));
+    if (nr < 3) leiste.appendChild(h("div", { class: "strich" }));
+  });
+  ziel.appendChild(leiste);
+  allgemeineBanner(ziel);
+  if (schritt === 1) schrittLaden(ziel);
+  else if (schritt === 2) schrittPruefen(ziel);
+  else schrittSenden(ziel, zeigeErgebnis);
+}
+
+function ordnerWaehlen() {
+  if (beschaeftigt) return;
+  beschaeftigt = true; zeichne();
+  toast("Das Auswahlfenster ist offen – evtl. hinter diesem Fenster.");
+  ruf("/api/ordner-waehlen", {}).then(function (j) {
+    beschaeftigt = false; gewaehlt = {}; erneut = {};
+    return lade().then(function () { if (j.gewaehlt) { schritt = 2; zeichne(); } });
+  }, function (e) { beschaeftigt = false; toast(e.message, true); return lade(); });
+}
+
+var TIPP = { "gmial.com": "gmail.com", "gmai.com": "gmail.com", "gmail.de": "gmail.com", "gmal.com": "gmail.com", "gmail.con": "gmail.com",
+  "web.ed": "web.de", "wbe.de": "web.de", "we.de": "web.de", "web.com": "web.de", "gmx.ed": "gmx.de", "gmx.dee": "gmx.de", "gxm.de": "gmx.de",
+  "t-onlien.de": "t-online.de", "tonline.de": "t-online.de", "t-online.com": "t-online.de", "hotmial.com": "hotmail.com",
+  "outlok.com": "outlook.com", "outlook.con": "outlook.com", "yahooo.de": "yahoo.de", "freenet.com": "freenet.de" };
+function tippfehler(adresse) {
+  var dom = (adresse.split("@")[1] || "").trim().toLowerCase();
+  if (!dom) return "";
+  if (TIPP[dom]) return "Tippfehler? Meinten Sie …@" + TIPP[dom];
+  var m = dom.match(/\.(con|cmo|dee|ed|dde|nte|ocm)$/);
+  return m ? "Die Endung „." + m[1] + "“ sieht nach einem Tippfehler aus" : "";
+}
+
+/* Feststelltaste: in Passwortfeldern warnen */
+["keydown", "keyup"].forEach(function (art) {
+  document.addEventListener(art, function (e) {
+    var f = e.target;
+    if (!f || f.type !== "password" || !e.getModifierState) return;
+    var an = e.getModifierState("CapsLock"), hinweis = f.nextElementSibling;
+    if (!hinweis || !hinweis.classList || !hinweis.classList.contains("caps")) {
+      hinweis = h("small", { class: "caps versteckt", style: "color:var(--gelb);font-weight:600;display:block;margin-top:4px", text: "⚠ Feststelltaste (Großschreibung) ist an" });
+      f.parentNode.insertBefore(hinweis, f.nextSibling);
+    }
+    hinweis.classList.toggle("versteckt", !an);
+  }, true);
+});
+
+function sicherungsHinweis() {
+  if (S.sicherung) return doppeltHinweis();      // lokale Version: sichert von selbst an zwei Orten
+  if (!S.verlauf || !S.verlauf.length) return null;
+  var tage = S.letzte_sicherung ? Math.floor((Date.now() - new Date(S.letzte_sicherung.replace(" ", "T")).getTime()) / 864e5) : null;
+  if (tage !== null && tage < 30) return null;
+  return banner("gelb", tage === null ? "Es wurde noch nie eine Sicherung gemacht." : "Die letzte Sicherung ist " + tage + " Tage her.",
+    [WEB ? "Laden Sie Kundenliste, Versandprotokoll und Archiv ab und zu als ZIP herunter – für Ihre eigenen Unterlagen."
+         : "Wenn der PC kaputtgeht, sind Kundenliste und Versandprotokoll weg. Eine Sicherung auf USB-Stick dauert 10 Sekunden."],
+    knopf("Jetzt sichern", "", function () {
+      if (WEB) { sicherungHerunterladen(); return; }
+      toast("Bitte Ziel wählen – das Fenster liegt evtl. hinter diesem.");
+      tat("/api/sicherung", {}, function (j) { if (j.datei) toast("Gesichert: " + j.datei.split(/[\\/]/).pop()); });
+    }, "ordner"));
+}
+
+/* ---------- Projekte: mehrere Rechnungsordner, zwischen denen umgeschaltet wird (nur lokale Version) ---------- */
+function projektTat(daten, meldung, danach) {
+  gewaehlt = {}; erneut = {};
+  return tat("/api/projekt", daten, function () { if (meldung) toast(meldung); if (danach) danach(); });
+}
+function projektNameDialog(titel, text, vorgabe, knopfText, fertig, zusatz) {
+  var fehler = h("div", { class: "fehlertext versteckt" });
+  var name = h("input", { class: "eingabe", value: vorgabe || "", maxlength: "60", placeholder: "z. B. Dezember 2026" });
+  var los = h("button", { class: "knopf haupt", text: knopfText });
+  var zu = dialog([h("h2", { text: titel }), h("p", { class: "leise", style: "margin:0 0 16px", text: text }), fehler,
+    h("label", { class: "feld" }, h("span", { text: "Name" }), name), zusatz || null,
+    h("div", { class: "knoepfe" }, h("button", { class: "knopf", text: "Abbrechen", onclick: function () { zu(); } }), los)]);
+  function ab() {
+    los.disabled = true;
+    fertig(name.value).then(function () { zu(); return lade(); },
+      function (e) { los.disabled = false; fehler.textContent = e.message; fehler.classList.remove("versteckt"); name.focus(); });
   }
-  var e = $("ergebnis");
-  e.textContent = "";
-  if (!S.lauf.ende && !laeuft) return;
-  if (S.lauf.fehler) e.appendChild(kasten("rot", S.lauf.fehler));
-  var zahl = {};
-  S.lauf.ergebnisse.forEach(function (x) { zahl[x.status] = (zahl[x.status] || 0) + 1; });
-  if (S.lauf.ende) {
-    var teile = Object.keys(zahl).map(function (k) { return zahl[k] + " " + k; });
-    e.appendChild(kasten(zahl.gesendet && !S.lauf.fehler && Object.keys(zahl).length === 1 ? "gruen" : "gelb",
-      (S.lauf.test ? "Testmail" : "Versand") + " beendet um " + S.lauf.ende.slice(11) + " Uhr: " + (teile.join(", ") || "nichts gesendet")));
+  los.addEventListener("click", ab);
+  name.addEventListener("keydown", function (e) { if (e.key === "Enter") ab(); });
+}
+function projektNeu() {
+  var anzahl = S.ordner ? S.rechnungen.length : 0;      // PDFs im gerade geladenen Ordner
+  var mit = h("input", { type: "checkbox" });            // bewusst aus: ein neues Projekt ist meist für neue Rechnungen
+  var zusatz = anzahl ? h("label", { class: "schalter", style: "margin-top:4px" }, mit, h("div", null,
+    h("b", { text: anzahl === 1 ? "Die PDF aus dem aktuellen Ordner mitnehmen" : "Die " + anzahl + " PDFs aus dem aktuellen Ordner mitnehmen" }),
+    h("small", { text: "Sie werden in das neue Projekt kopiert. Der bisherige Ordner bleibt, wie er ist. Was schon gesendet ist, bleibt als gesendet markiert." }))) : null;
+  projektNameDialog("Neues Projekt", "Es wird ein leerer Ordner angelegt" + (S.projekt_basis ? " in " + S.projekt_basis : "") +
+    ". Dort legen Sie die PDF-Rechnungen hinein und klicken dann auf „Neu einlesen“.", "", "Anlegen", function (name) {
+    return ruf("/api/projekt", { aktion: "anlegen", name: name, mitnehmen: mit.checked }).then(function (j) {
+      gewaehlt = {}; erneut = {}; schritt = 1;
+      if (mit.checked) { toast("Projekt angelegt – " + mehrzahl((j && j.kopiert) || 0, "PDF kopiert", "PDFs kopiert")); return; }
+      toast("Projekt angelegt – der Ordner wird geöffnet");
+      return ruf("/api/ordner-oeffnen", { was: "rechnungen" }).catch(function () {});
+    });
+  }, zusatz);
+}
+function projekteKarte(projekte) {
+  return h("div", { class: "karte", style: "margin-top:18px" },
+    h("div", { class: "reihe", style: "margin-bottom:6px" },
+      h("h2", { text: "Projekte" }),
+      h("span", { class: "rechts reihe" },
+        knopf("Vorhandenen Ordner hinzufügen", "", ordnerWaehlen, "ordner"),
+        knopf("Neues Projekt", "haupt", projektNeu, "plus"))),
+    h("p", { class: "leise", style: "margin:0 0 12px", text: "Je Projekt ein Ordner mit Rechnungen, z. B. einer je Monat. Anklicken, um damit zu arbeiten." }),
+    h("div", { class: "liste" }, projekte.map(function (p) {
+      return h("div", { class: "eintrag klick", title: p.aktiv ? "Damit arbeiten Sie gerade" : "Mit diesem Projekt arbeiten",
+        onclick: p.aktiv ? null : function () { projektTat({ aktion: "waehlen", pfad: p.pfad }, "Projekt „" + p.name + "“ geladen"); } },
+        h("div", { class: "ico-status " + (p.aktiv ? "gruen" : "grau") }, sym(p.aktiv ? "haken" : "ordner")),
+        h("div", { style: "min-width:0" },
+          h("div", { class: "titel" }, p.name, p.aktiv ? h("span", { class: "pille gruen", style: "margin-left:8px;font-weight:600", text: "aktiv" }) : null),
+          h("div", { class: "zeile2", style: "overflow:hidden;text-overflow:ellipsis", text: p.pfad })),
+        h("div", { class: "reihe" },
+          h("button", { class: "knopf ohne", type: "button", title: "Umbenennen (nur der Name in dieser Liste)", "aria-label": "Umbenennen", onclick: function (e) {
+            e.stopPropagation();
+            projektNameDialog("Projekt umbenennen", "Geändert wird nur der Name in dieser Liste, nicht der Ordner selbst.", p.name, "Speichern",
+              function (name) { return ruf("/api/projekt", { aktion: "umbenennen", pfad: p.pfad, name: name }); });
+          } }, sym("stift")),
+          h("button", { class: "knopf ohne", type: "button", title: "Aus der Liste entfernen", "aria-label": "Aus der Liste entfernen", onclick: function (e) {
+            e.stopPropagation();
+            frage("Projekt aus der Liste entfernen?", "„" + p.name + "“ verschwindet nur aus dieser Liste. Der Ordner und seine PDFs bleiben erhalten, ebenso Verlauf und Archiv.",
+              "Entfernen", function () { projektTat({ aktion: "entfernen", pfad: p.pfad }, "Aus der Liste entfernt"); });
+          } }, sym("x"))));
+    })));
+}
+
+function schrittLaden(ziel) {
+  if (WEB) {
+    if (S.rechnungen.length) {
+      ziel.appendChild(h("div", { class: "karte" }, h("div", { class: "ordner-zeile" },
+        h("div", { class: "symbol" }, sym("pdf")),
+        h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:600", text: mehrzahl(S.rechnungen.length, "Rechnung hochgeladen", "Rechnungen hochgeladen") }),
+          h("div", { class: "ganz-leise", text: "Neuer Monat? Erst leeren, dann die neuen Rechnungen hochladen. Bereits gesendete gehen nie doppelt raus." })),
+        h("div", { class: "reihe" }, knopf("Liste leeren", "", function () {
+          frage("Liste leeren?", "Die hochgeladenen PDFs werden aus der Liste entfernt. Verlauf und Archiv bleiben erhalten.", "Leeren",
+            function () { gewaehlt = {}; erneut = {}; tat("/api/eingang-leeren", {}, function () { toast("Liste geleert"); }); });
+        }, "x")))));
+    }
+    ziel.appendChild(hochladenZone(!S.rechnungen.length));
+    if (S.rechnungen.length) ziel.appendChild(h("div", { class: "fuss" }, h("span", { class: "leise", text: "Weiter zur Prüfung" }),
+      h("span", { class: "rechts" }, knopf("Weiter", "haupt", function () { schritt = 2; zeichne(); }, "pfeil"))));
+    return;
   }
-  S.lauf.ergebnisse.forEach(function (x) {
-    var k = el("div", "karte");
-    k.appendChild(el("div"));
-    var r = el("div");
-    var kopf = el("div", "kopf");
-    kopf.appendChild(el("span", "marke " + (x.status === "gesendet" ? "gruen" : x.status === "ausgelassen" ? "gelb" : "rot"), x.status));
-    kopf.appendChild(document.createTextNode(" " + x.datei));
-    r.appendChild(kopf);
-    if (x.empfaenger) r.appendChild(el("div", "detail", "an " + x.empfaenger));
-    if (x.meldung) r.appendChild(el("div", "detail", x.meldung));
-    k.appendChild(r);
-    e.appendChild(k);
+  if (S.ordner_hinweis && S.ordner) ziel.appendChild(banner("gelb", S.ordner_hinweis));
+  var projekte = S.projekte || [];
+  if (!S.ordner) {
+    ziel.appendChild(h("div", { class: "karte leer" },
+      h("div", { class: "kreis" }, sym(projekte.length ? "ordner" : "usb")),
+      h("h2", { text: projekte.length ? "Mit welchem Projekt möchten Sie arbeiten?" : "Rechnungen vom USB-Stick laden" }),
+      h("p", { text: projekte.length ? "Unten ein Projekt anklicken – oder ein neues anlegen."
+        : "Stick einstecken, dann den Ordner mit den PDF-Rechnungen auswählen. Das Programm liest jede Rechnung und ordnet sie dem richtigen Kunden zu." }),
+      projekte.length ? null : h("div", { class: "reihe", style: "justify-content:center" },
+        knopf("Ordner auswählen", "haupt gross", ordnerWaehlen, "ordner"),
+        knopf("Neues Projekt anlegen", "gross", projektNeu, "plus"))));
+    if (projekte.length) ziel.appendChild(projekteKarte(projekte));
+    return;
+  }
+  var aktiv = projekte.filter(function (p) { return p.aktiv; })[0];
+  ziel.appendChild(h("div", { class: "karte" },
+    h("div", { class: "ordner-zeile" },
+      h("div", { class: "symbol" }, sym("ordner")),
+      h("div", { style: "flex:1;min-width:0" },
+        h("div", { style: "font-weight:600", text: (aktiv && aktiv.name) || S.ordner_name || S.ordner }),
+        h("div", { class: "pfad", text: S.ordner }),
+        h("div", { class: "ganz-leise", text: mehrzahl(S.rechnungen.length, "PDF", "PDFs") + " · eingelesen " + (S.eingelesen || "").slice(11, 16) + " Uhr" })),
+      h("div", { class: "reihe" },
+        knopf("Ordner öffnen", "", function () { tat("/api/ordner-oeffnen", { was: "rechnungen" }); }, "ordner"),
+        knopf("Neu einlesen", "", function () { tat("/api/einlesen", {}, function () { toast("Neu eingelesen"); }); }, "neu")))));
+  ziel.appendChild(projekteKarte(projekte));
+  var f = h("div", { class: "fuss" }, h("span", { class: "leise", text: S.rechnungen.length ? "Weiter zur Prüfung" : "In diesem Ordner liegen keine PDFs." }),
+    h("span", { class: "rechts" }, knopf("Weiter", "haupt", function () { schritt = 2; zeichne(); }, "pfeil", !S.rechnungen.length)));
+  ziel.appendChild(f);
+}
+
+/* Stand der Zeile, wie dieses Fenster sie zeigt: der Server lehnt ab, wenn sie inzwischen geändert wurde */
+function kundeVorher(k) {
+  return { nr: k.nr, name: k.name, mail: k.mail, anrede: k.anrede, versand: k.versand, erechnung: k.erechnung };
+}
+function kundeAusRechnung(r) {
+  return S.kunden.liste.filter(function (k) { return k.nr === r.kundennummer; })[0];
+}
+
+function rechnungsEintrag(r, art) {
+  var icon, farbe;
+  if (art === "bereit") icon = null;
+  else if (art === "klaeren") { icon = "x"; farbe = "rot"; }
+  else if (art === "druck") { icon = "druck"; farbe = "grau"; }
+  else if (art === "unklar") { icon = "frage"; farbe = "gelb"; }
+  else { icon = "haken"; farbe = "grau"; }
+  var links;
+  if (art === "bereit") {
+    links = h("input", { type: "checkbox", class: "haken", checked: gewaehlt[r.id] !== false, "aria-label": "senden",
+      onchange: function (e) { gewaehlt[r.id] = e.target.checked; zeichne(); } });
+  } else links = h("div", { class: "ico-status " + farbe }, sym(icon));
+
+  var name = r.kundenname || (r.auf_rechnung && r.auf_rechnung[0]) || (r.kundennummer ? "Kunde " + r.kundennummer : r.datei);
+  if (art === "druck") {     // Kunde bekommt die Rechnung auf Papier: nichts zu klären, nichts zu senden
+    var kd = kundeAusRechnung(r);
+    return h("div", { class: "eintrag" }, links,
+      h("div", null, h("div", { class: "titel", text: name }),
+        h("div", { class: "zeile2", text: [r.rechnungsnummer ? "Rechnung " + r.rechnungsnummer : "", r.datum, r.kundennummer ? "Kd.-Nr. " + r.kundennummer : "", r.datei].filter(Boolean).join(" · ") }),
+        h("div", { class: "zeile2", text: "Bekommt die Rechnung auf Papier – es geht keine Mail raus." }),
+        kd ? h("div", { class: "aktion" }, knopf("Kunde bearbeiten", "", function () { kundeBearbeiten(kd); }, "stift")) : null),
+      h("div", { class: "betrag", text: geld(r.betrag) }));
+  }
+  var titel = h("div", { class: "titel", style: r.lesbar && art !== "gesendet" ? "cursor:pointer" : null, title: r.lesbar && art !== "gesendet" ? "Mail ansehen" : null,
+    onclick: r.lesbar && art !== "gesendet" ? function () { vorschauDialog(r); } : null }, name);
+  var er = r.erechnung || {};
+  if (er.art) titel.appendChild(h("span", { class: "pille " + (er.art === "vorhanden" ? "gruen" : "grau"), style: "margin-left:8px;font-weight:600",
+    title: er.profil ? "Profil " + er.profil : "", text: er.art === "vorhanden" ? "E-Rechnung ✓" : er.art === "ersetzt" ? "E-Rechnung korrigiert"
+      : er.art === "ohne" ? "ohne E-Rechnung" : "E-Rechnung wird erzeugt" }));
+  if (r.angepasst) titel.appendChild(h("span", { class: "pille gelb", style: "margin-left:8px;font-weight:600", text: "Mail angepasst" }));
+  var info = [r.rechnungsnummer ? "Rechnung " + r.rechnungsnummer : "", r.datum, r.kundennummer ? "Kd.-Nr. " + r.kundennummer : "",
+    name === r.datei ? "" : r.datei].filter(Boolean).join(" · ");
+  var mitte = h("div", null, titel, h("div", { class: "zeile2", text: info }));
+  if (r.mails.length && art === "bereit") mitte.appendChild(h("div", { class: "zeile2" }, "→ " + r.mails.join(", ")));
+  if (art === "klaeren") {
+    r.fehler.forEach(function (f) { mitte.appendChild(h("div", { class: "grund", text: f })); });
+    var k = kundeAusRechnung(r);
+    if (r.lesbar && r.kundennummer && !k) {
+      mitte.appendChild(h("div", { class: "aktion" }, knopf("Als Kunde anlegen", "", function () {
+        kundeBearbeiten(null, { nr: r.kundennummer, name: (r.auf_rechnung && r.auf_rechnung[0]) || "", mail: "", anrede: "", versand: true });
+      }, "plus")));
+    } else if (k) {
+      mitte.appendChild(h("div", { class: "aktion" }, knopf("Kunde bearbeiten", "", function () { kundeBearbeiten(k); }, "stift")));
+    }
+    if (r.ohne_moeglich) mitte.appendChild(h("div", { class: "aktion" },
+      knopf("Optionen …", "haupt", function () { optionenDialog(r); }, "stift")));
+  }
+  if (r.ohne_erechnung && r.ohne_grund === "ausnahme" && art !== "gesendet") {
+    mitte.appendChild(h("div", { class: "aktion" }, knopf("Ausnahme aufheben (wieder mit E-Rechnung)", "ohne", function () {
+      tat("/api/ohne-erechnung", { id: r.id, an: false }, function () { toast("Ausnahme aufgehoben"); });
+    }, "zurueck")));
+  }
+  if (r.hinweise.length && art !== "gesendet") r.hinweise.forEach(function (x) { mitte.appendChild(h("div", { class: "hinw", text: "Hinweis: " + x })); });
+  if (r.lesbar && art !== "gesendet") mitte.appendChild(h("div", { class: "aktion" },
+    knopf(art === "bereit" ? "Mail ansehen / anpassen" : "Ansehen", "", function () { vorschauDialog(r); }, "mail")));
+  if ((art === "gesendet" || art === "unklar") && r.protokoll) {
+    mitte.appendChild(h("div", { class: "zeile2", text: (art === "unklar" ? "Unklar seit " : "Gesendet am ") + r.protokoll.zeit.slice(0, 16) + (r.protokoll.empfaenger ? " an " + r.protokoll.empfaenger : "") }));
+    var lab = h("label", { class: "zeile2", style: "display:flex;gap:8px;align-items:center;margin-top:8px;cursor:pointer" },
+      h("input", { type: "checkbox", class: "haken", checked: erneut[r.id] === true, onchange: function (e) { erneut[r.id] = e.target.checked; zeichne(); } }),
+      "Noch einmal senden");
+    mitte.appendChild(lab);
+  }
+  return h("div", { class: "eintrag" }, links, mitte, h("div", { class: "betrag", text: geld(r.betrag) }));
+}
+
+/* Neue Kunden: Kundennummern auf den eingelesenen Rechnungen, die es in der Kundenliste noch nicht gibt */
+function neueKunden() {
+  var je = {}, liste = [];
+  S.rechnungen.forEach(function (r) {
+    if (!r.lesbar || !r.kundennummer || kundeAusRechnung(r)) return;
+    if (!je[r.kundennummer]) { je[r.kundennummer] = { nr: r.kundennummer, name: (r.auf_rechnung && r.auf_rechnung[0]) || "", rechnungen: [] }; liste.push(je[r.kundennummer]); }
+    je[r.kundennummer].rechnungen.push(r);
+  });
+  return liste;
+}
+function neuenKundenAnlegen(n, alle, i) {
+  var info = (alle.length > 1 ? "Neuer Kunde " + (i + 1) + " von " + alle.length + ". " : "") +
+    "Kundennummer und Name sind von der Rechnung übernommen (" + mehrzahl(n.rechnungen.length, "Rechnung", "Rechnungen") +
+    "). Bitte noch die E-Mail-Adresse eintragen und den Namen prüfen.";
+  kundeBearbeiten(null, { nr: n.nr, name: n.name, mail: "", anrede: "", versand: true }, function () {
+    var rest = neueKunden();
+    if (alle.length > 1 && rest.length) neuenKundenAnlegen(rest[0], alle, Math.min(i + 1, alle.length - 1));
+  }, info);
+}
+function neueKundenBanner() {
+  var neu = neueKunden();
+  if (!neu.length) return null;
+  return h("div", { class: "karte", style: "border:1px solid var(--akzent);margin-bottom:18px" },
+    h("div", { class: "reihe" }, h("span", { class: "pille gelb", text: "neu" }),
+      h("h2", { text: mehrzahl(neu.length, "neuer Kunde", "neue Kunden") + " auf den Rechnungen" }),
+      neu.length > 1 ? h("span", { class: "rechts" }, knopf("Alle nacheinander anlegen", "haupt", function () { neuenKundenAnlegen(neu[0], neu, 0); }, "plus")) : null),
+    h("p", { class: "leise", style: "margin:4px 0 10px", text: "Diese Kundennummern stehen noch nicht in der Kundenliste. Ihre Rechnungen gehen erst raus, wenn der Kunde angelegt ist." }),
+    h("div", { class: "liste" }, neu.map(function (n) {
+      var summe = n.rechnungen.map(function (r) { return r.betrag; }).filter(Boolean).join(" + ");
+      return h("div", { class: "eintrag" }, h("div", { class: "ico-status gelb" }, sym("plus")),
+        h("div", null, h("div", { class: "titel", text: (n.name || "ohne Namen") + " · Kd.-Nr. " + n.nr }),
+          h("div", { class: "zeile2", text: mehrzahl(n.rechnungen.length, "Rechnung", "Rechnungen") + (summe ? " · " + summe + " €" : "") })),
+        knopf("Anlegen", "", function () { neuenKundenAnlegen(n, [n], 0); }, "plus"));
+    })));
+}
+
+function schrittPruefen(ziel) {
+  if (S.ordner_hinweis && !WEB) ziel.appendChild(banner("gelb", S.ordner_hinweis, null, knopf("Anderen Ordner wählen", "", ordnerWaehlen, "ordner")));
+  var nk = neueKundenBanner(); if (nk) ziel.appendChild(nk);
+  // Kunden, die ihre Rechnung auf Papier bekommen, sind kein offenes Problem: eigener Bereich statt „Erst klären“.
+  var b = gruppe("bereit"), g = gruppe("gesendet"), u = gruppe("unklar");
+  var d = gruppe("klaeren").filter(function (r) { return r.druck; }), k = gruppe("klaeren").filter(function (r) { return !r.druck; });
+  ziel.appendChild(h("div", { class: "kacheln" + (d.length ? " vier" : "") },
+    h("div", { class: "kachel gruen" }, h("b", { text: String(b.length) }), h("span", { text: "bereit zum Senden" })),
+    d.length ? h("div", { class: "kachel grau" }, h("b", { text: String(d.length) }), h("span", { text: "wird ausgedruckt" })) : null,
+    h("div", { class: "kachel " + (k.length ? "gelb" : "grau") }, h("b", { text: String(k.length) }), h("span", { text: "erst klären" })),
+    h("div", { class: "kachel grau" }, h("b", { text: String(g.length + u.length) }), h("span", { text: "schon gesendet" }))));
+
+  if (u.length) ziel.appendChild(banner("gelb", mehrzahl(u.length, "Rechnung ist", "Rechnungen sind") + " unklar: Vielleicht ging die Mail schon raus. Bitte beim Kunden nachfragen. Nur wenn nichts ankam: unten „Noch einmal senden“ anhaken."));
+
+  if (b.length) {
+    var alle = b.every(function (r) { return gewaehlt[r.id] !== false; });
+    ziel.appendChild(h("div", { class: "gruppe" },
+      h("div", { class: "gruppe-kopf" }, h("span", { class: "pille gruen" }, sym("haken"), "Bereit"), mehrzahl(b.length, "Rechnung", "Rechnungen"),
+        h("button", { class: "knopf ohne", onclick: function () { b.forEach(function (r) { gewaehlt[r.id] = !alle; }); zeichne(); }, text: alle ? "Keine auswählen" : "Alle auswählen" })),
+      h("div", { class: "liste" }, b.map(function (r) { return rechnungsEintrag(r, "bereit"); }))));
+  }
+  if (d.length) ziel.appendChild(h("div", { class: "gruppe" },
+    h("div", { class: "gruppe-kopf" }, h("span", { class: "pille grau" }, sym("druck"), "Wird ausgedruckt"), mehrzahl(d.length, "Rechnung", "Rechnungen"),
+      h("span", { class: "leise", text: "Diese Kunden bekommen ihre Rechnung auf Papier. Hier ist nichts zu tun." })),
+    h("div", { class: "liste" }, d.map(function (r) { return rechnungsEintrag(r, "druck"); }))));
+  if (k.length) ziel.appendChild(h("div", { class: "gruppe" },
+    h("div", { class: "gruppe-kopf" }, h("span", { class: "pille rot" }, "Erst klären"), h("span", { class: "leise", text: "Diese gehen nicht raus, bis das Problem gelöst ist." })),
+    h("div", { class: "liste" }, k.map(function (r) { return rechnungsEintrag(r, "klaeren"); }))));
+  if (u.length) ziel.appendChild(h("div", { class: "gruppe" },
+    h("div", { class: "gruppe-kopf" }, h("span", { class: "pille gelb" }, "Unklar")),
+    h("div", { class: "liste" }, u.map(function (r) { return rechnungsEintrag(r, "unklar"); }))));
+  if (g.length) ziel.appendChild(h("div", { class: "gruppe" },
+    h("div", { class: "gruppe-kopf" }, h("span", { class: "pille grau" }, "Schon gesendet"), h("span", { class: "leise", text: "Gehen nicht noch einmal raus." })),
+    h("div", { class: "liste" }, g.map(function (r) { return rechnungsEintrag(r, "gesendet"); }))));
+  if (!S.rechnungen.length) ziel.appendChild(h("div", { class: "karte leer" }, h("div", { class: "kreis" }, sym("pdf")), h("h2", { text: "Keine Rechnungen gefunden" }), h("p", { text: "In diesem Ordner liegen keine PDF-Dateien." })));
+
+  var a = auswahl();
+  ziel.appendChild(h("div", { class: "fuss" },
+    knopf("Zurück", "", function () { schritt = 1; zeichne(); }, "zurueck"),
+    h("span", { class: "leise", text: a.ids.length ? mehrzahl(a.ids.length, "Rechnung", "Rechnungen") + " ausgewählt" : "Nichts ausgewählt" }),
+    h("span", { class: "rechts" }, knopf("Weiter", "haupt", function () { schritt = 3; zeichne(); document.querySelector("main").scrollTop = 0; }, "pfeil", !a.ids.length))));
+}
+
+/* Schonender Versand: Hinweistext mit geschätzter Dauer, '' wenn aus oder alles in ein Päckchen passt */
+function paketHinweis(anzahl) {
+  var e = S.einstellungen;
+  if (WEB || !e.paket || anzahl <= e.paket) return "";
+  var min = Math.ceil(Math.floor((anzahl - 1) / e.paket) * e.paket_pause + anzahl * ((e.pause || 0) + 2) / 60);
+  return "Schonender Versand: je " + mehrzahl(e.paket, "Mail", "Mails") + ", dann " + mehrzahl(e.paket_pause, "Minute", "Minuten") +
+    " Pause. Dauert etwa " + mehrzahl(min, "Minute", "Minuten") + ". Der PC muss so lange eingeschaltet bleiben.";
+}
+
+function schrittSenden(ziel, zeigeErgebnis) {
+  var lauf = S.lauf;
+  if (lauf.aktiv) {
+    var p = lauf.gesamt ? Math.round(100 * lauf.erledigt / lauf.gesamt) : 0;
+    ziel.appendChild(h("div", { class: "karte leer" },
+      h("div", { class: "gross-symbol blau" }, sym("lade", "dreht")),
+      h("h2", { text: lauf.test ? "Testmail wird gesendet …" : "Rechnungen werden gesendet …" }),
+      h("p", { text: lauf.erledigt + " von " + lauf.gesamt + " erledigt. Bitte das Fenster offen lassen." }),
+      lauf.pause_bis ? h("p", { class: "leise", text: "Pause, damit der Mailanbieter nicht sperrt. Weiter geht es von selbst um " +
+        new Date(lauf.pause_bis * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) + " Uhr." }) : null,
+      h("div", { class: "fortschritt", style: "max-width:420px;margin:0 auto 22px" }, h("i", { style: "width:" + p + "%" })),
+      knopf("Abbrechen", "gefahr", function () { ruf("/api/abbrechen", {}).then(function () { toast("Wird nach der aktuellen Mail angehalten"); }); })));
+    if (lauf.ergebnisse.length) ziel.appendChild(ergebnisListe(lauf.ergebnisse));
+    return;
+  }
+  if (zeigeErgebnis) {
+    var z = {}; lauf.ergebnisse.forEach(function (x) { z[x.status] = (z[x.status] || 0) + 1; });
+    var gut = !lauf.fehler && (z.gesendet || 0) === lauf.ergebnisse.length && lauf.ergebnisse.length > 0;
+    var titel = lauf.test ? (gut ? "Testmail ist raus" : "Testmail ging nicht raus")
+      : (gut ? mehrzahl(z.gesendet, "Rechnung verschickt", "Rechnungen verschickt") : "Versand beendet");
+    var text = lauf.test ? (gut ? "Bitte im Postfach " + S.einstellungen.adresse + " nachsehen – so sieht die Mail beim Kunden aus." : "")
+      : gut ? (function () {
+          // Was wirklich im Anhang war, nicht was eingestellt ist
+          var mit = lauf.ergebnisse.filter(function (x) { return x.mit_erechnung === true; }).length, alle = lauf.ergebnisse.length;
+          if (mit === alle) return "Jeder Kunde hat seine Rechnung als PDF mit E-Rechnung (ZUGFeRD) bekommen.";
+          if (mit === 0) return "Jeder Kunde hat seine Rechnung als normale PDF bekommen (ohne E-Rechnung).";
+          return mit + " mit E-Rechnung (ZUGFeRD), " + (alle - mit) + " als normale PDF ohne E-Rechnung.";
+        })() : Object.keys(z).map(function (k) { return z[k] + " " + k; }).join(" · ");
+    ziel.appendChild(h("div", { class: "karte leer" },
+      h("div", { class: "gross-symbol " + (gut ? "gruen" : "gelb") }, sym(gut ? "haken" : "warn")),
+      h("h2", { text: titel }), text ? h("p", { text: text }) : null,
+      lauf.fehler ? h("div", { class: "fehlertext", style: "max-width:520px;margin:0 auto 12px", text: lauf.fehler }) : null,
+      lauf.fehler ? h("div", { style: "margin-bottom:20px" }, S.support ? knopf("Problem melden", "ohne", function () { problemDialog(lauf.fehler); }, "mail")
+        : technikKopierenKnopf(lauf.fehler)) : null,
+      knopf(lauf.test ? "Zurück zum Senden" : "Fertig", "haupt gross", function () { gesehenEnde = lauf.ende; schritt = lauf.test ? 3 : 2; zeichne(); })));
+    if (!lauf.test && gut && !S.sicherung) { var sh = sicherungsHinweis(); if (sh) ziel.appendChild(sh); }
+    if (lauf.ergebnisse.length && !(lauf.test && gut)) ziel.appendChild(ergebnisListe(lauf.ergebnisse));
+    return;
+  }
+
+  var a = auswahl();
+  if (!S.mailtext.freigegeben) {
+    ziel.appendChild(banner("blau", "Einmalig: Bitte den Mailtext ansehen und bestätigen.", ["Erst danach können Rechnungen an Kunden rausgehen. Das ist nur ein einziges Mal nötig."],
+      knopf("Mailtext ansehen", "haupt", function () { mailtextDialog(); }, "mail")));
+  }
+  var pw = h("input", { type: "password", class: "eingabe", id: "passwort", autocomplete: "off", placeholder: "E-Mail-Passwort", style: "max-width:360px",
+    onkeydown: function (e) { if (e.key === "Enter") sende(false); } });
+  var gesperrt = S.einstellungen.fehler.length > 0;
+  ziel.appendChild(h("div", { class: "karte" },
+    h("h2", { text: mehrzahl(a.ids.length, "Rechnung", "Rechnungen") + " bereit" }),
+    h("p", { class: "leise", style: "margin:2px 0 20px", text: "Jede Rechnung geht als eigene Mail mit PDF an den Kunden" + (S.einstellungen.erechnung ? ", als E-Rechnung (ZUGFeRD)" : "") + (S.einstellungen.kopie ? ". Eine Kopie landet im eigenen Postfach " + S.einstellungen.adresse + "." : ".") + (S.einstellungen.kopie_an ? " Zusätzliche Kopie an " + S.einstellungen.kopie_an + "." : "") + (a.erneut.length ? " Achtung: " + mehrzahl(a.erneut.length, "Rechnung geht", "Rechnungen gehen") + " noch einmal raus." : "") }),
+    paketHinweis(a.ids.length) ? h("p", { class: "leise", style: "margin:-8px 0 20px", text: paketHinweis(a.ids.length) }) : null,
+    (S.zugang.art || WEB) ? h("div", { class: "banner blau", style: "margin-bottom:14px" }, sym("haken"), h("div", null,
+        h("strong", { text: WEB ? "Versand über Ihr Microsoft-365-Postfach " + S.einstellungen.adresse : zugangText() }),
+        h("div", { style: "margin-top:2px", text: WEB ? "Kein Passwort nötig – Sie sind mit Ihrem Firmenkonto angemeldet. Gesendete Mails finden Sie im Ordner „Gesendete Elemente“." : "Kein Passwort nötig. Ändern unter Einstellungen → Anmeldung." })))
+      : h("label", { class: "feld" }, h("span", { text: "Passwort für " + (S.einstellungen.adresse || "Ihre E-Mail-Adresse") }), pw,
+        h("small", { text: "Wird nicht gespeichert, nur für diesen einen Versand verwendet. " + anbieterHinweis(S.einstellungen.server) })),
+    h("div", { class: "reihe", style: "margin-top:6px" },
+      knopf("Senden", "haupt gross", function () { sende(false); }, "senden", gesperrt || !S.mailtext.freigegeben || !a.ids.length),
+      knopf("Erst Testmail an mich", "gross", function () { sende(true); }, "mail", gesperrt || !S.rechnungen.some(function (r) { return r.lesbar; })))));
+  ziel.appendChild(h("div", { class: "fuss" }, knopf("Zurück", "", function () { schritt = 2; zeichne(); }, "zurueck")));
+}
+
+function ergebnisListe(ergebnisse) {
+  return h("div", { class: "liste" }, ergebnisse.map(function (x) {
+    var f = x.status === "gesendet" ? "gruen" : x.status === "ausgelassen" ? "gelb" : "rot";
+    return h("div", { class: "eintrag" }, h("div", { class: "ico-status " + f }, sym(x.status === "gesendet" ? "haken" : "warn")),
+      h("div", null, h("div", { class: "titel", text: x.datei }), x.empfaenger ? h("div", { class: "zeile2", text: "an " + x.empfaenger }) : null,
+        x.meldung ? h("div", { class: "zeile2", text: x.meldung }) : null),
+      h("span", { class: "pille " + f, text: x.status }));
+  }));
+}
+
+function sende(test) {
+  var feld = document.getElementById("passwort") || { value: "", focus: function () {} }, pw = feld.value;
+  if (!pw && !S.zugang.art && !WEB) { toast("Bitte das E-Mail-Passwort eintippen.", true); feld.focus(); return; }
+  var a = auswahl();
+  if (test) {
+    var r = S.rechnungen.filter(function (x) { return a.ids.indexOf(x.id) >= 0 && x.lesbar; })[0] || S.rechnungen.filter(function (x) { return x.lesbar; })[0];
+    if (!r) { toast("Keine lesbare Rechnung für die Testmail.", true); return; }
+    feld.value = "";
+    tat("/api/senden", { ids: [r.id], erneut: [], passwort: pw, test: true });
+    return;
+  }
+  frage("Jetzt verschicken?", mehrzahl(a.ids.length, "Rechnung geht", "Rechnungen gehen") + (paketHinweis(a.ids.length) ? " nach und nach an die Kunden raus. " + paketHinweis(a.ids.length) : " sofort an die Kunden raus.") +
+    (a.erneut.length ? " " + mehrzahl(a.erneut.length, "davon geht", "davon gehen") + " NOCH EINMAL raus." : ""), "Jetzt senden", function () {
+    feld.value = "";
+    tat("/api/senden", { ids: a.ids, erneut: a.erneut, passwort: pw, test: false }, function () { erneut = {}; });
   });
 }
 
-function zeichne() {
-  $("version").textContent = "Version " + S.version;
-  $("k-beenden").disabled = S.lauf.aktiv;
-  $("wer").textContent = S.einstellungen.name + (S.einstellungen.adresse ? ", " + S.einstellungen.adresse : "");
-  $("ordner").textContent = S.ordner || "noch kein Ordner gewählt";
-  $("kunden-info").textContent = S.kunden.anzahl + " gültige Kunden in " + S.kunden.datei;
-  if (!textGeladen) {
-    $("betreff").value = S.mailtext.betreff;
-    $("text").value = S.mailtext.text;
-    var p = $("platzhalter");
-    p.textContent = "";
-    S.mailtext.platzhalter.forEach(function (n) { p.appendChild(el("span", "platz", "{" + n + "}")); });
-    textGeladen = true;
+/* ---------- Dialoge ---------- */
+function dialog(inhalt, breit) {
+  var s = h("div", { class: "schleier" }), d = h("div", { class: "dialog" + (breit ? " breit" : "") });
+  inhalt.forEach(function (x) { if (x) d.appendChild(x); });
+  s.appendChild(d);
+  s.addEventListener("mousedown", function (e) { if (e.target === s) zu(); });
+  function taste(e) { if (e.key === "Escape") zu(); }
+  document.addEventListener("keydown", taste);
+  function zu() { s.remove(); document.removeEventListener("keydown", taste); }
+  document.body.appendChild(s);
+  var erstes = d.querySelector("input, textarea"); if (erstes) setTimeout(function () { erstes.focus(); }, 30);
+  return zu;
+}
+/* ---------- Vorschau: genau die Mail, die rausgehen würde ---------- */
+function zahl(x) { return /^-?\d+(\.\d+)?$/.test(x || "") ? x.replace(".", ",") : (x || ""); }
+function eurBetrag(x) { return x ? zahl(x) + " €" : ""; }
+function tabelle(kopf, zeilen, zahlSpalten) {
+  return h("table", { class: "etab" },
+    kopf ? h("tr", null, kopf.map(function (k, i) { return h("th", { class: zahlSpalten.indexOf(i) >= 0 ? "zahl" : null, text: k }); })) : null,
+    zeilen.map(function (z) {
+      return h("tr", { class: z.summe ? "summe" : null }, (z.zellen || z).map(function (c, i) { return h("td", { class: zahlSpalten.indexOf(i) >= 0 ? "zahl" : null, text: c }); }));
+    }));
+}
+function vorschauDialog(r) {
+  ruf("/api/vorschau", { id: r.id }).then(function (v) {
+    var bereit = v.status === "bereit";
+    var kopfzeilen = h("div", { class: "kopfzeilen" },
+      h("b", { text: "Von" }), h("span", { text: v.von }),
+      h("b", { text: "An" }), h("span", { text: v.an.length ? v.an.join(", ") : "– kein Empfänger –" }),
+      v.kopie ? h("b", { text: "Kopie an" }) : null, v.kopie ? h("span", { text: v.kopie + " (Blindkopie)" }) : null,
+      h("b", { text: "Kunde" }), h("span", { text: (v.kunde ? "Nr. " + v.kunde.nr + " · " + (v.kunde.name || "ohne Namen") : "nicht in der Kundenliste") +
+        (v.auf_rechnung.length ? ", auf der Rechnung: " + v.auf_rechnung.join(", ") : "") }));
+    var anhangZeile = function () { return h("span", { class: "anhang" }, sym("pdf"), v.anhang.name + " (" + Math.max(1, Math.round(v.anhang.groesse / 1024)) + " KB" +
+        (v.erechnung.daten ? ", mit E-Rechnung" : "") + ")"); };
+    var post = h("div", null);
+    function zeigeMail() {
+      post.textContent = "";
+      post.appendChild(h("div", { class: "vorschau" }, h("span", { class: "betreff", text: v.betreff }), document.createTextNode(v.text), anhangZeile()));
+      if (v.darf_anpassen) post.appendChild(h("div", { class: "reihe", style: "margin-top:10px" },
+        knopf("Diese Mail anpassen", "", bearbeite, "stift"),
+        v.angepasst ? h("span", { class: "leise", text: "Eigener Text nur für diese Rechnung." }) : null));
+    }
+    function bearbeite() {
+      post.textContent = "";
+      var betreff = h("input", { class: "eingabe", value: v.betreff, maxlength: "200" });
+      var text = h("textarea", { class: "eingabe", style: "min-height:260px" }); text.value = v.text;
+      var fehler = h("div", { class: "fehlertext versteckt" });
+      function speichern(daten, meldung) {
+        fehler.classList.add("versteckt");
+        ruf("/api/mail-anpassen", daten).then(function () { toast(meldung); zu(); lade().then(function () { vorschauDialog(r); }); },
+          function (x) { fehler.textContent = x.message; fehler.classList.remove("versteckt"); });
+      }
+      post.appendChild(h("div", { class: "banner blau" }, sym("info"), h("div", null,
+        h("strong", { text: "Gilt nur für diese eine Rechnung." }),
+        h("div", { text: "Empfänger kommen weiter aus der Kundenliste. Anhang und E-Rechnung bleiben unverändert." }))));
+      post.appendChild(fehler);
+      post.appendChild(h("label", { class: "feld" }, h("span", { text: "Betreff" }), betreff));
+      post.appendChild(h("label", { class: "feld" }, h("span", { text: "Text" }), text));
+      post.appendChild(h("div", { class: "vorschau", style: "background:none;border:0;padding:0" }, anhangZeile()));
+      post.appendChild(h("div", { class: "reihe", style: "margin-top:12px" },
+        knopf("Speichern", "haupt", function () { speichern({ id: r.id, betreff: betreff.value, text: text.value }, "Mail angepasst"); }, "haken"),
+        knopf("Abbrechen", "", zeigeMail),
+        v.angepasst ? h("span", { class: "rechts" }, knopf("Zurück zum Standardtext", "ohne", function () {
+          speichern({ id: r.id, betreff: null, text: null }, "Standardtext wiederhergestellt");
+        }, "zurueck")) : null));
+      setTimeout(function () { text.focus(); }, 30);
+    }
+    zeigeMail();
+    var teile = [
+      h("div", { class: "reihe" }, h("h2", { text: "Vorschau: " + (v.kunde && v.kunde.name || r.datei) }),
+        h("span", { class: "rechts" }, v.angepasst ? h("span", { class: "pille gelb", style: "margin-right:6px", text: "Mail angepasst" }) : null,
+          h("span", { class: "pille " + (bereit ? "gruen" : v.status === "klaeren" ? "rot" : "grau"),
+          text: bereit ? "bereit zum Senden" : v.status === "klaeren" ? "geht so nicht raus" : v.status }))),
+      h("p", { class: "leise", style: "margin:2px 0 14px", text: "Genau so geht die Mail an den Kunden. Bitte Empfänger, Betrag und Anhang kurz prüfen." })
+    ];
+    if (v.fehler.length) teile.push(banner("rot", "Das muss erst geklärt werden:", v.fehler));
+    if (v.hinweise.length) teile.push(banner("gelb", "Hinweise:", v.hinweise));
+    if (!v.mailtext_freigegeben) teile.push(banner("blau", "Der Mailtext ist noch nicht gespeichert – das ist der Vorschlag."));
+    if (v.anhang.fehler) teile.push(banner("rot", v.anhang.fehler));
+    if (v.ohne_erechnung) teile.push(banner("gelb", "Diese Rechnung geht als normale PDF OHNE E-Rechnung raus (" +
+      (v.ohne_grund === "kunde" ? "beim Kunden ausgeschaltet" : "bestätigte Ausnahme") + ").",
+      ["Eine evtl. von der Kasse mitgelieferte E-Rechnung wird vorher entfernt."]));
+    if (v.endkontrolle && v.endkontrolle.length) teile.push(banner("rot", "Endkontrolle: Diese Mail würde NICHT gesendet.", v.endkontrolle));
+    else if (bereit && !v.anhang.fehler) teile.push(banner("blau", "Endkontrolle bestanden: Die fertige PDF wurde neu gelesen, Rechnungsdaten und E-Rechnung stimmen überein."));
+    teile.push(kopfzeilen, post);
+    var d = v.erechnung.daten;
+    if (d) {
+      var e = h("div", { class: "vorschau-teil" },
+        h("div", { class: "reihe" }, h("h3", { text: "Inhalt der E-Rechnung" }),
+          h("span", { class: "pille " + (v.erechnung.geprueft ? "gruen" : "gelb") }, v.erechnung.geprueft ? sym("haken") : null,
+            (v.erechnung.profil ? "Profil " + v.erechnung.profil + " · " : "") + (v.erechnung.geprueft ? "Schema und alle Regeln der EN 16931 erfüllt" : "nicht freigegeben"))),
+        tabelle(null, [
+          ["Rechnung", "Nr. " + d.nummer + " vom " + d.datum + (d.zeitraum ? " · Leistung " + d.zeitraum : "")],
+          ["Verkäufer", d.verkaeufer + (d.verkaeufer_steuer.length ? " · " + d.verkaeufer_steuer.join(" · ") : "")],
+          ["Käufer", d.kaeufer + (d.kaeufer_nr ? " (Nr. " + d.kaeufer_nr + ")" : "")],
+          ["Zahlung", d.zahlungsart + (d.iban ? " · IBAN " + d.iban : "") + (d.mandat ? " · Mandat " + d.mandat : "") + (d.glaeubiger_id ? " · Gläubiger-ID " + d.glaeubiger_id : "") +
+            (d.kunde_iban ? " · abgebucht von " + d.kunde_iban : "") + (d.faellig ? " · fällig " + d.faellig : "")],
+          d.zahlungsbedingung ? ["Bedingung", d.zahlungsbedingung] : null
+        ].filter(Boolean), []),
+        tabelle(["Position", "Menge", "Einzelpreis netto", "Netto", "MwSt"],
+          d.positionen.map(function (p) { return [p.name, zahl(p.menge), eurBetrag(p.preis), eurBetrag(p.netto), p.satz ? zahl(p.satz) + " %" : "nicht steuerbar"]; }), [1, 2, 3, 4]),
+        tabelle(["", "Netto", "MwSt", ""],
+          d.steuer.map(function (s) { return [s.kategorie === "E" ? "steuerfrei (0 %)" : s.kategorie === "O" ? "nicht steuerbar" : "MwSt " + zahl(s.satz) + " %",
+            eurBetrag(s.netto), eurBetrag(s.steuer), s.grund || ""]; })
+            .concat([{ summe: true, zellen: ["Summe", eurBetrag(d.netto), eurBetrag(d.steuer_summe), "brutto " + eurBetrag(d.brutto)] },
+                     { summe: true, zellen: ["Zu zahlen", "", "", eurBetrag(d.zahlbetrag)] }]), [1, 2, 3]));
+      teile.push(e);
+    } else if (r.erechnung && r.erechnung.art === "") {
+      teile.push(h("p", { class: "leise vorschau-teil", text: "Diese Rechnung hat keine E-Rechnung." }));
+    }
+    var zu;
+    teile.push(h("div", { class: "knoepfe" },
+      h("button", { class: "knopf links", onclick: function (ev) {
+        var b = ev.currentTarget;
+        b.disabled = true;
+        (WEB ? pdfHerunterladen(r.id) : ruf("/api/vorschau-pdf", { id: r.id }))
+          .then(function () { b.disabled = false; toast(WEB ? "PDF wird heruntergeladen" : "PDF wird geöffnet"); },
+            function (x) { b.disabled = false; toast(x.message, true); });
+      } }, sym("pdf"), WEB ? "PDF herunterladen (wie beim Kunden)" : "PDF öffnen (wie beim Kunden)"),
+      h("button", { class: "knopf haupt", text: "Schließen", onclick: function () { zu(); } })));
+    zu = dialog(teile, true);
+  }, function (e) { toast(e.message, true); });
+}
+
+/* ---------- Optionen für eine Rechnung, die nur wegen der E-Rechnung gesperrt ist ---------- */
+var VORSCHLAG_E = "Steuerfrei nach § 4 Nr. 9 Buchst. b UStG (Lotterieeinsätze)";
+var VORSCHLAG_O = "Nicht steuerbar: Vermittlung im Namen und für Rechnung der Lottogesellschaft (durchlaufender Posten)";
+function optionenDialog(r) {
+  var e = S.einstellungen, wahl = null;
+  var fehler = h("div", { class: "fehlertext versteckt" });
+  var grundE = h("input", { class: "eingabe", maxlength: "200", value: e.null_kategorie === "E" && e.null_grund ? e.null_grund : VORSCHLAG_E });
+  var grundO = h("input", { class: "eingabe", maxlength: "200", value: e.null_kategorie === "O" && e.null_grund ? e.null_grund : VORSCHLAG_O });
+  var hr = h("input", { class: "eingabe", maxlength: "100", value: e.handelsregister || "", placeholder: "z. B. HRB 1234, Amtsgericht Musterstadt" });
+  var ersetzen = h("input", { type: "checkbox" });      // bewusst aus: gilt für ALLE Rechnungen, also nur auf Wunsch
+  var optionen = [];
+  function option(wert, titel, text, zusatz) {
+    // Schieber statt Optionsfeld: höchstens einer an, und ein zweiter Klick schaltet ihn wieder aus
+    var radio = h("input", { type: "checkbox", value: wert, onchange: function (ev) {
+      wahl = ev.target.checked ? wert : null;
+      optionen.forEach(function (o) { if (o.wert !== wert) o.schieber.checked = false; });
+      zeige();
+    } });
+    var teil = h("div", { class: "versteckt", style: "margin:10px 0 0 52px" }, zusatz || null);
+    optionen.push({ wert: wert, teil: teil, schieber: radio });
+    return h("div", { style: "border:1px solid var(--linie);border-radius:12px;padding:12px 14px;margin-bottom:10px" },
+      h("label", { class: "schalter", style: "margin:0" }, radio, h("div", null, h("b", { text: titel }), h("small", { text: text }))), teil);
   }
-  var geaendert = $("betreff").value !== S.mailtext.betreff || $("text").value !== S.mailtext.text;
-  var frei = S.mailtext.freigegeben;
-  $("text-marke").textContent = frei ? (geaendert ? "Änderung nicht gespeichert" : "freigegeben") : "noch nicht freigegeben";
-  $("text-marke").className = "marke " + (frei && !geaendert ? "gruen" : "gelb");
-  $("text-hinweis").textContent = frei
-    ? "Gesendet wird immer der zuletzt gespeicherte Text" + (S.mailtext.gespeichert ? " (vom " + S.mailtext.gespeichert + ")." : ".")
-    : "Das hier ist nur ein Vorschlag. Bitte lesen, anpassen und einmal speichern. Vorher wird nichts an Kunden gesendet.";
-  zeichneMeldungen();
-  zeichneVorschau();
-  zeichneListen();
-  zeichneSenden();
+  function zeige() { optionen.forEach(function (o) { o.teil.classList.toggle("versteckt", o.wert !== wahl); }); }
+  var liste = [];
+  if (r.null_offen) {
+    liste.push(option("E", "Steuerfrei (0 %) – mit Befreiungsgrund",
+      "Die Lotto-/0 %-Positionen stehen in der E-Rechnung als „steuerfrei“ (Kategorie E). Geht auch auf gemischten Rechnungen.",
+      h("label", { class: "feld" }, h("span", { text: "Befreiungsgrund (steht so in der E-Rechnung)" }), grundE)));
+    liste.push(option("O", "Nicht steuerbar – durchlaufender Posten",
+      "Für Verkauf im Namen der Lottogesellschaft. Die Norm erlaubt das nur auf Rechnungen, auf denen ausschließlich solche Positionen stehen; die E-Rechnung enthält dann keine USt-IdNr., dafür die Handelsregisternummer.",
+      h("div", null, h("label", { class: "feld" }, h("span", { text: "Grund (steht so in der E-Rechnung)" }), grundO),
+        h("label", { class: "feld" }, h("span", { text: "Handelsregisternummer der Station" }), hr))));
+  }
+  if (!e.kasse_ersetzen) liste.push(option("ersetzen", "Eigene E-Rechnung statt der fehlerhaften der Kasse",
+    "Schaltet „Fehlerhafte E-Rechnung der Kasse ersetzen“ ein. Gilt für alle Rechnungen."));
+  var kd = kundeAusRechnung(r);
+  if (kd && !kd.problem) liste.push(option("kunde_aus", "Für diesen Kunden E-Rechnung ausschalten",
+    "Alle Rechnungen von " + (kd.name || "Kunde " + kd.nr) + " gehen künftig als normale PDF raus (z. B. Privatkunde, Lotto, Eigenverbrauch). Lässt sich unter „Kunden“ wieder einschalten."));
+  liste.push(option("ohne", "Nur diese Rechnung ohne E-Rechnung senden",
+    "Geht als normale PDF raus. Eine fehlerhafte E-Rechnung der Kasse wird vorher entfernt. Gilt nur für genau diese Datei."));
+  var zu = dialog([
+    h("h2", { text: "Optionen: " + (r.kundenname || r.datei) }),
+    h("p", { class: "leise", style: "margin:0 0 14px", text: "Rechnung " + r.rechnungsnummer + " steht nur wegen der E-Rechnung unter „Erst klären“:" }),
+    banner("rot", "Grund", r.fehler),
+    r.null_offen ? h("p", { class: "leise", style: "margin:0 0 12px", text: "„Steuerfrei“ und „Nicht steuerbar“ gelten für alle künftigen Rechnungen mit 0 %-Positionen. Welche Variante steuerlich richtig ist, bitte mit dem Steuerberater abstimmen." }) : null,
+    h("div", null, liste),
+    (r.null_offen && !e.kasse_ersetzen) ? h("label", { class: "schalter", style: "margin-top:4px" }, ersetzen, h("div", null,
+      h("b", { text: "Dabei fehlerhafte E-Rechnung der Kasse ersetzen (gilt für alle Rechnungen)" }), h("small", { text: "Nötig, wenn die Kasse eine fehlerhafte E-Rechnung mitliefert (z. B. ohne USt-IdNr.). Bleibt danach für alle künftigen Rechnungen eingeschaltet; unter „Einstellungen“ wieder abschaltbar." }))) : null,
+    fehler,
+    h("div", { class: "knoepfe" }, h("button", { class: "knopf", text: "Abbrechen", onclick: function () { zu(); } }),
+      h("button", { class: "knopf haupt", text: "Übernehmen", onclick: los }))
+  ], true);
+  function zeigeFehler(m) { fehler.textContent = m; fehler.classList.remove("versteckt"); }
+  function fertig(meldung) { zu(); toast(meldung); return lade(); }
+  function los() {
+    fehler.classList.add("versteckt");
+    if (!wahl) return zeigeFehler("Bitte eine Option auswählen.");
+    if (wahl === "kunde_aus") {
+      ruf("/api/kunde", { zeile: kd.zeile, alt_nr: kd.nr, vorher: kundeVorher(kd), kunde: { nr: kd.nr, name: kd.name, mail: kd.mail, anrede: kd.anrede,
+        versand: kd.versand, erechnung: false } }).then(function () { return fertig("E-Rechnung für diesen Kunden ausgeschaltet"); },
+        function (x) { zeigeFehler(x.message); });
+      return;
+    }
+    if (wahl === "ohne") {
+      zu();
+      frage("Ohne E-Rechnung senden?", "Rechnung " + r.rechnungsnummer + " geht als normale PDF ohne E-Rechnung an den Kunden. Das gilt nur für diese Datei und wird im Versandprotokoll vermerkt.",
+        "Ja, ohne E-Rechnung", function () { tat("/api/ohne-erechnung", { id: r.id, an: true }, function () { toast("Ausnahme gespeichert"); }); });
+      return;
+    }
+    var daten = { pflicht: e.erechnung, ersetzen: e.kasse_ersetzen || wahl === "ersetzen" || (r.null_offen && ersetzen.checked) };
+    if (wahl === "E") { daten.null_kategorie = "E"; daten.null_grund = grundE.value; }
+    if (wahl === "O") { daten.null_kategorie = "O"; daten.null_grund = grundO.value; daten.handelsregister = hr.value; }
+    if ((wahl === "E" || wahl === "O") && !daten.null_grund.trim()) return zeigeFehler("Bitte den Grund eintragen.");
+    ruf("/api/erechnung", daten).then(function () { return fertig("Gespeichert – Rechnungen neu geprüft"); }, function (x) { zeigeFehler(x.message); });
+  }
 }
 
-function lade() {
-  return ruf("/api/stand").then(function (s) {
-    S = s;
-    zeichne();
-    if (S.lauf.aktiv && !takt) takt = setInterval(lade, 1000);
-    if (!S.lauf.aktiv && takt) { clearInterval(takt); takt = null; }
-  }).catch(function (e) { melde("rot", e.message); });
+function frage(titel, text, ja, wenn) {
+  var zu = dialog([h("h2", { text: titel }), h("p", { class: "leise", text: text }),
+    h("div", { class: "knoepfe" }, h("button", { class: "knopf", text: "Abbrechen", onclick: function () { zu(); } }),
+      h("button", { class: "knopf haupt", text: ja, onclick: function () { zu(); wenn(); } }))]);
 }
 
-function tat(weg, daten, danach) {
+/* ---------- Kunden ---------- */
+function kuerzel(n) { var w = (n || "?").replace(/[^A-Za-zÄÖÜäöüß0-9 ]/g, "").split(/\s+/).filter(Boolean); return ((w[0] || "?")[0] + ((w[1] || "")[0] || "")).toUpperCase(); }
+
+function ansichtKunden(ziel) {
+  ziel.appendChild(h("h1", { text: "Kunden" }));
+  ziel.appendChild(h("p", { class: "unterzeile", text: "Wer bekommt seine Rechnung per Mail? Zugeordnet wird über die Kundennummer, die auf der Rechnung steht." }));
+  var such = h("input", { class: "eingabe", id: "kundensuche", placeholder: "Suchen nach Name, Nummer oder E-Mail", value: kundenSuche,
+    oninput: function (e) { kundenSuche = e.target.value; zeichne(); } });
+  ziel.appendChild(h("div", { class: "reihe", style: "margin-bottom:18px" },
+    h("div", { class: "suche" }, sym("suche"), such),
+    h("span", { class: "rechts" }, knopf("Neuer Kunde", "haupt", function () { kundeBearbeiten(null); }, "plus"))));
+  var q = kundenSuche.trim().toLowerCase();
+  var liste = S.kunden.liste.filter(function (k) { return !q || (k.nr + " " + k.name + " " + k.mail).toLowerCase().indexOf(q) >= 0; });
+  if (!S.kunden.liste.length) {
+    ziel.appendChild(h("div", { class: "karte leer" }, h("div", { class: "kreis" }, sym("kunden")), h("h2", { text: "Noch keine Kunden" }),
+      h("p", { text: "Legen Sie Ihre Kunden einmal an. Danach erkennt das Programm jede Rechnung automatisch." }),
+      knopf("Ersten Kunden anlegen", "haupt gross", function () { kundeBearbeiten(null); }, "plus")));
+    return;
+  }
+  if (!liste.length) { ziel.appendChild(h("p", { class: "leise", text: "Kein Kunde passt zur Suche." })); return; }
+  ziel.appendChild(h("div", { class: "liste" }, liste.map(function (k) {
+    var ges = kundenVerlauf(k.nr).filter(function (x) { return x.status === "gesendet"; });
+    return h("div", { class: "eintrag kunde klick", onclick: function () { kundeBearbeiten(k); } },
+      h("div", { class: "kunde-av", text: kuerzel(k.name) }),
+      h("div", { style: "min-width:0" }, h("div", { class: "titel", text: k.name || "(ohne Name)" }),
+        h("div", { class: "zeile2", text: "Nr. " + k.nr + (k.mail ? " · " + k.mail : "") + (k.erechnung === false ? " · ohne E-Rechnung" : "") }),
+        ges.length ? h("div", { class: "zeile2", text: mehrzahl(ges.length, "Rechnung gesendet", "Rechnungen gesendet") + " · zuletzt am " + tagAnzeige(ges[0].zeit) }) : null,
+        k.problem ? h("div", { class: "grund" }, sym("warn"), k.problem) : null),
+      k.problem ? h("span", { class: "pille rot", text: "Fehler" }) : k.versand ? h("span", { class: "pille gruen", text: "per Mail" }) : h("span", { class: "pille grau", text: "wird ausgedruckt" }));
+  })));
+  ziel.appendChild(h("p", { class: "ganz-leise", style: "margin-top:14px", text: mehrzahl(S.kunden.liste.length, "Kunde", "Kunden") + " · gespeichert in " + S.kunden.datei }));
+}
+
+/* Was an diesen Kunden schon rausging – dieselben Einträge wie im Verlauf, neueste zuerst */
+function kundenVerlauf(nr) { return (S.verlauf || []).filter(function (x) { return x.kundennummer === nr; }); }
+function tagAnzeige(zeit) { return zeit.slice(8, 10) + "." + zeit.slice(5, 7) + "." + zeit.slice(0, 4); }
+/* Die gesendete PDF aus dem Archiv – genau die Datei, die beim Kunden ankam (mit E-Rechnung) */
+function archivPdfKnopf(x, klein) {
+  var b = h("button", { class: "knopf" + (klein ? " ohne" : ""), type: "button", title: "Die gesendete PDF mit E-Rechnung, so wie sie beim Kunden ankam",
+    style: klein ? "padding:2px 8px" : null, onclick: function (e) {
+      e.stopPropagation(); b.disabled = true;
+      (WEB ? pdfHerunterladen(x.id, "/api/archiv-pdf") : ruf("/api/archiv-pdf", { id: x.id }))
+        .then(function () { b.disabled = false; toast(WEB ? "PDF wird heruntergeladen" : "PDF wird geöffnet"); },
+          function (f) { b.disabled = false; toast(f.message, true); });
+    } }, sym("pdf"), WEB ? "PDF" : "PDF öffnen");
+  return b;
+}
+function kundenVerlaufBlock(k, zu) {
+  var v = kundenVerlauf(k.nr);
+  if (!v.length) return h("div", { style: "margin-top:18px" }, h("b", { text: "Gesendete Rechnungen" }),
+    h("p", { class: "leise", style: "margin:4px 0 0", text: "An diesen Kunden ging noch keine Rechnung per Mail." }));
+  var text = { gesendet: "gesendet", unklar: "unklar", fehlgeschlagen: "nicht gesendet" };
+  return h("div", { style: "margin-top:18px" },
+    h("b", { text: "Gesendete Rechnungen" }),
+    h("table", { class: "etab" },
+      h("tr", null, h("th", { text: "Am" }), h("th", { text: "Rechnung" }), h("th", { class: "zahl", text: "Betrag" }), h("th", { text: "" })),
+      v.slice(0, 6).map(function (x) {
+        return h("tr", null, h("td", { text: tagAnzeige(x.zeit) }), h("td", { text: x.rechnungsnummer + (x.datum ? " vom " + x.datum : "") }),
+          h("td", { class: "zahl", text: geld(x.betrag) }),
+          h("td", { class: "zahl" }, x.status === "gesendet" && x.id ? archivPdfKnopf(x, true) : (text[x.status] || x.status)));
+      })),
+    h("button", { class: "knopf ohne", type: "button", style: "margin-left:-10px", text: v.length > 6 ? "Alle " + v.length + " im Verlauf zeigen" : "Im Verlauf zeigen", onclick: function () {
+      zu(); verlaufKunde = k.nr; verlaufStatus = ""; verlaufZeit = ""; verlaufSuche = ""; ansicht = "verlauf"; entwurf = null; zeichne();
+      document.querySelector("main").scrollTop = 0;
+    } }));
+}
+
+function kundeBearbeiten(k, vorgabe, danach, info) {
+  var neu = !k, w = k || vorgabe || { nr: "", name: "", mail: "", anrede: "", versand: true };
+  var fehler = h("div", { class: "fehlertext versteckt" });
+  if (k && k.problem) { fehler.textContent = k.problem; fehler.classList.remove("versteckt"); }
+  var nr = h("input", { class: "eingabe", value: w.nr, inputmode: "numeric", placeholder: "z. B. 201" });
+  var name = h("input", { class: "eingabe", value: w.name, placeholder: "z. B. Spedition Huber GmbH" });
+  var mail = h("input", { class: "eingabe", value: w.mail, placeholder: "buchhaltung@firma.de" });
+  var anrede = h("input", { class: "eingabe", value: w.anrede, placeholder: "Sehr geehrte Damen und Herren" });
+  var versand = h("input", { type: "checkbox", checked: w.versand });
+  var mitEr = h("input", { type: "checkbox", checked: w.erechnung !== false });
+  var speichern = h("button", { class: "knopf haupt", text: neu ? "Kunde anlegen" : "Speichern" });
+  var zu = dialog([
+    h("h2", { text: neu ? "Neuer Kunde" : (w.name || "Kunde bearbeiten") }),
+    h("p", { class: "leise", style: "margin:0 0 20px", text: "Die Kundennummer muss so lauten wie auf der Rechnung (z. B. „Kundennummer“ oder „FIRMENNUMMER“)." }),
+    info ? h("div", { class: "banner blau" }, sym("info"), h("div", { text: info })) : null,
+    fehler,
+    h("div", { class: "zwei" },
+      h("label", { class: "feld" }, h("span", { text: "Kundennummer" }), nr),
+      h("label", { class: "feld" }, h("span", { text: "Name" }), name)),
+    h("label", { class: "feld" }, h("span", { text: "E-Mail-Adresse" }), mail, h("small", { text: "Mehrere Empfänger mit Strichpunkt trennen." })),
+    h("label", { class: "feld" }, h("span", { text: "Anrede in der Mail" }), anrede, h("small", { text: "Leer lassen für „Sehr geehrte Damen und Herren“." })),
+    h("label", { class: "schalter" }, versand, h("div", null, h("b", { text: "Rechnung per Mail senden" }), h("small", { text: "Aus, wenn der Kunde seine Rechnung auf Papier bekommt." }))),
+    h("label", { class: "schalter" }, mitEr, h("div", null, h("b", { text: "E-Rechnung erzeugen" }),
+      h("small", { text: "Aus = Rechnungen dieses Kunden gehen als normale PDF ohne E-Rechnung raus (z. B. Privatkunde, Lotto, Eigenverbrauch, Verfall)." }))),
+    neu ? null : kundenVerlaufBlock(k, function () { zu(); }),
+    h("div", { class: "knoepfe" },
+      neu ? null : h("button", { class: "knopf gefahr links", text: "Löschen", onclick: function () {
+        zu();
+        frage("Kunde löschen?", (w.name || "Kunde " + w.nr) + " wird aus der Kundenliste entfernt.", "Löschen", function () {
+          tat("/api/kunde-loeschen", { zeile: k.zeile, alt_nr: k.nr, vorher: kundeVorher(k) }, function () { toast("Kunde gelöscht"); });
+        });
+      } }),
+      h("button", { class: "knopf", text: "Abbrechen", onclick: function () { zu(); } }),
+      speichern)
+  ]);
+  var geprueft = false;
+  function los() {
+    var daten = { zeile: neu ? null : k.zeile, alt_nr: neu ? "" : k.nr, vorher: neu ? undefined : kundeVorher(k),
+      kunde: { nr: nr.value, name: name.value, mail: mail.value, anrede: anrede.value, versand: versand.checked, erechnung: mitEr.checked } };
+    var tipp = mail.value.split(/[;,\s]+/).map(tippfehler).filter(Boolean)[0];
+    if (tipp && !geprueft) {
+      geprueft = true;
+      fehler.textContent = tipp + " – bitte prüfen. Ist die Adresse richtig, einfach nochmal auf Speichern klicken.";
+      fehler.classList.remove("versteckt"); mail.focus();
+      return;
+    }
+    speichern.disabled = true;
+    ruf("/api/kunde", daten).then(function () {
+      zu(); toast(neu ? "Kunde angelegt" : "Gespeichert"); return lade().then(function () { if (danach) danach(); });
+    }, function (e) { speichern.disabled = false; fehler.textContent = e.message; fehler.classList.remove("versteckt"); });
+  }
+  speichern.addEventListener("click", los);
+  [nr, name, mail, anrede].forEach(function (i) { i.addEventListener("keydown", function (e) { if (e.key === "Enter") los(); }); });
+}
+
+/* ---------- Einstellungen + Mailtext ---------- */
+var PLATZ_NAMEN = { anrede: "Anrede", name: "Kundenname", kundennummer: "Kundennummer", rechnungsnummer: "Rechnungsnummer",
+  rechnungsdatum: "Rechnungsdatum", zeitraum: "Zeitraum", betrag: "Betrag", absender: "Absender" };
+
+function beispielWerte() {
+  var r = S.rechnungen.filter(function (x) { return x.status === "bereit"; })[0] || S.rechnungen.filter(function (x) { return x.lesbar; })[0];
+  if (r) return { werte: { anrede: r.anrede || "Sehr geehrte Damen und Herren", name: r.kundenname, kundennummer: r.kundennummer, rechnungsnummer: r.rechnungsnummer,
+    rechnungsdatum: r.datum, zeitraum: r.zeitraum || r.datum, betrag: r.betrag, absender: S.einstellungen.name }, datei: r.datei };
+  return { werte: { anrede: "Sehr geehrter Herr Huber", name: "Spedition Huber GmbH", kundennummer: "201", rechnungsnummer: "2026-1234",
+    rechnungsdatum: "30.11.2026", zeitraum: "01.11.2026 bis 30.11.2026", betrag: "1.234,56", absender: S.einstellungen.name }, datei: "Rechnung_2026-1234.pdf" };
+}
+function fuelle(v, w) { return v.replace(/\{([^{}]*)\}/g, function (g, n) { return Object.prototype.hasOwnProperty.call(w, n) ? (w[n] || "") : g; }); }
+
+function mailtextEditor(nachSpeichern, statt) {
+  var betreff = h("input", { class: "eingabe", value: S.mailtext.betreff });
+  var text = h("textarea", { class: "eingabe", value: S.mailtext.text });
+  text.value = S.mailtext.text;
+  var letztes = text;
+  betreff.addEventListener("focus", function () { letztes = betreff; });
+  text.addEventListener("focus", function () { letztes = text; });
+  var vorschau = h("div", { class: "vorschau" });
+  function neu() {
+    var b = beispielWerte();
+    vorschau.textContent = "";
+    vorschau.appendChild(h("span", { class: "betreff", text: fuelle(betreff.value, b.werte) }));
+    vorschau.appendChild(document.createTextNode(fuelle(text.value, b.werte)));
+    vorschau.appendChild(h("span", { class: "anhang" }, sym("pdf"), b.datei));
+  }
+  betreff.addEventListener("input", neu); text.addEventListener("input", neu); neu();
+  var chips = h("div", { class: "chips" }, S.mailtext.platzhalter.map(function (p) {
+    return h("button", { class: "chip", type: "button", text: "+ " + (PLATZ_NAMEN[p] || p), onclick: function () {
+      var f = letztes, s = f.selectionStart || f.value.length, e = f.selectionEnd || s, ein = "{" + p + "}";
+      f.value = f.value.slice(0, s) + ein + f.value.slice(e); f.focus(); f.setSelectionRange(s + ein.length, s + ein.length); neu();
+    } });
+  }));
+  var fehler = h("div", { class: "fehlertext versteckt" });
+  var knopfS = h("button", { class: "knopf haupt", text: S.mailtext.freigegeben ? "Mailtext speichern" : "Text passt – speichern und freigeben" });
+  knopfS.addEventListener("click", function () {
+    knopfS.disabled = true;
+    ruf("/api/mailtext", { betreff: betreff.value, text: text.value }).then(function () {
+      toast("Mailtext gespeichert"); if (statt) return statt(); if (nachSpeichern) nachSpeichern(); return lade();
+    }, function (e) { knopfS.disabled = false; fehler.textContent = e.message; fehler.classList.remove("versteckt"); });
+  });
+  var teil = h("div", { class: "zwei", style: "align-items:start" },
+    h("div", null, fehler,
+      h("label", { class: "feld" }, h("span", { text: "Betreff" }), betreff),
+      h("label", { class: "feld" }, h("span", { text: "Text" }), text),
+      h("div", { class: "ganz-leise", style: "margin:-6px 0 8px", text: "Einfügen, was das Programm je Rechnung ausfüllt:" }), chips),
+    h("div", null, h("div", { style: "font-size:13px;font-weight:600;margin-bottom:6px", text: "So kommt es beim Kunden an" }), vorschau));
+  return { teil: teil, knopf: knopfS };
+}
+
+function mailtextDialog() {
+  var zu;
+  var ed = mailtextEditor(function () { zu(); });
+  zu = dialog([h("h2", { text: "Mailtext" }), h("p", { class: "leise", style: "margin:0 0 20px", text: "So sieht jede Mail an Ihre Kunden aus. Passt alles? Dann einmal speichern." }),
+    ed.teil, h("div", { class: "knoepfe" }, h("button", { class: "knopf", text: "Abbrechen", onclick: function () { zu(); } }), ed.knopf)], true);
+}
+
+function anbieterName(server) {
+  return { "smtp.web.de": "WEB.DE", "mail.gmx.net": "GMX", "securesmtp.t-online.de": "T-Online", "smtp.gmail.com": "Gmail",
+    "smtp-mail.outlook.com": "Outlook", "mx.freenet.de": "freenet", "posteo.de": "Posteo", "smtp.ionos.de": "IONOS",
+    "smtp.1und1.de": "1&1", "smtp.strato.de": "STRATO" }[server] || "";
+}
+function anbieterHinweis(server) {
+  if (server === "127.0.0.1" || server === "localhost") return "Testmodus: Jedes Passwort funktioniert, die Mails werden nur auf diesem PC abgelegt.";
+  if (server === "smtp.web.de" || server === "mail.gmx.net")
+    return "Kommt „Anmeldung abgelehnt“: Passwort prüfen und bei " + anbieterName(server) + " unter E-Mail → Einstellungen → „POP3/IMAP Abruf“ den Zugriff erlauben.";
+  if (server === "smtp.gmail.com") return "Gmail verlangt ein App-Passwort (Google-Konto → Sicherheit → App-Passwörter), nicht das normale Passwort.";
+  if (server === "securesmtp.t-online.de") return "T-Online verlangt das „Passwort für E-Mail-Programme“ (Telekom-Kundencenter → Login-Daten → Weitere Passwörter), nicht das normale Telekom-Passwort.";
+  return "Kommt „Anmeldung abgelehnt“: Passwort und Postausgangsserver prüfen.";
+}
+
+function ansichtEinstellungen(ziel) {
+  var erst = S.einstellungen.fehler.length > 0;
+  ziel.appendChild(h("h1", { text: erst ? "Willkommen beim Rechnungsversand" : "Einstellungen" }));
+  ziel.appendChild(h("p", { class: "unterzeile", text: erst
+    ? "Einmal kurz einrichten: Absender eintragen, Mailtext freigeben, Kunden anlegen. Danach geht der Versand mit wenigen Klicks."
+    : "Absender und Mailtext. Muss normalerweise nur einmal eingerichtet werden." }));
+  var e = S.einstellungen;
+  var name = h("input", { class: "eingabe", id: "e-name", value: e.name, placeholder: "Muster GmbH" });
+  var adresse = h("input", { class: "eingabe", id: "e-adresse", value: e.adresse, placeholder: "rechnung@ihre-firma.de",
+    readonly: WEB ? true : null, title: WEB ? "Das Microsoft-Konto, mit dem Sie angemeldet sind" : null });
+  var server = h("input", { class: "eingabe", id: "e-server", value: e.server });
+  var port = h("input", { class: "eingabe", id: "e-port", value: String(e.port), inputmode: "numeric" });
+  var sich = h("select", { class: "eingabe", id: "e-sich" },
+    h("option", { value: "starttls", text: "STARTTLS (meist Port 587)" }), h("option", { value: "ssl", text: "SSL/TLS (meist Port 465)" }));
+  if (e.sicherheit === "keine") sich.appendChild(h("option", { value: "keine", text: "Keine (nur Testmodus auf diesem PC)" }));
+  sich.value = e.sicherheit;
+  var kopie = h("input", { type: "checkbox", checked: e.kopie });
+  var kopieAn = h("input", { class: "eingabe", value: e.kopie_an || "", placeholder: "z. B. buchhaltung@firma.de", autocomplete: "off" });
+  var schonend = h("input", { type: "checkbox", checked: e.paket > 0 });
+  var paket = h("input", { class: "eingabe", value: String(e.paket || 10), inputmode: "numeric", autocomplete: "off" });
+  var paketPause = h("input", { class: "eingabe", value: String(e.paket_pause || 5), inputmode: "numeric", autocomplete: "off" });
+  var fehler = h("div", { class: "fehlertext versteckt" });
+  var erkannt = h("span", { class: "pille grau" });
+  var hinweisText = h("div", { class: "ganz-leise", style: "margin-top:-8px;margin-bottom:16px" });
+  var mehr = h("details", { style: "margin-bottom:16px" });
+  function erkenne(setzen) {
+    var dom = (adresse.value.split("@")[1] || "").trim().toLowerCase();
+    var a = S.anbieter[dom];
+    if (a && setzen) { server.value = a.server; port.value = String(a.port); sich.value = a.sicherheit; }
+    var n = anbieterName(server.value.trim().toLowerCase());
+    erkannt.textContent = n ? "Anbieter: " + n : "Eigener Mailserver";
+    erkannt.className = "pille " + (n ? "gruen" : "grau") + (dom ? "" : " versteckt");
+    hinweisText.textContent = dom ? anbieterHinweis(server.value.trim().toLowerCase()) : "";
+    if (!n && dom && !a) mehr.open = true;
+  }
+  adresse.addEventListener("input", function () { erkenne(true); });
+  server.addEventListener("input", function () { erkenne(false); });
+  mehr.appendChild(h("summary", { style: "cursor:pointer;color:var(--akzent);font-size:14px;font-weight:550;margin-bottom:12px", text: "Postausgangsserver (für Fortgeschrittene)" }));
+  mehr.appendChild(h("div", { class: "zwei" },
+    h("label", { class: "feld" }, h("span", { text: "Server (SMTP)" }), server),
+    h("div", { class: "zwei port" }, h("label", { class: "feld" }, h("span", { text: "Port" }), port), h("label", { class: "feld" }, h("span", { text: "Verschlüsselung" }), sich))));
+  mehr.appendChild(h("p", { class: "ganz-leise", style: "margin:-6px 0 0", text: "Bei bekannten Anbietern wird das automatisch ausgefüllt. Die Angaben stehen sonst beim E-Mail-Anbieter unter „SMTP“ oder „Postausgang“." }));
+
+  var verbinden = !erst && verbindenOffen();
+  if (erst) ziel.appendChild(h("div", { class: "banner blau" }, sym("info"), h("div", null, h("strong", { text: WEB ? "Schritt 1 von 3: Firmenname" : "Absender" }),
+    h("div", { style: "margin-top:2px", text: WEB ? "Unter welchem Firmennamen sollen die Rechnungen verschickt werden? Absender ist Ihr Microsoft-Postfach." : "Mit welchem Namen und welcher E-Mail-Adresse sollen die Rechnungen verschickt werden?" }))));
+  else {
+    allgemeineBanner(ziel);
+    if (verbinden) {
+      ziel.appendChild(h("div", { class: "banner blau" }, sym("info"), h("div", null, h("strong", { text: "Postfach verbinden" }),
+        h("div", { style: "margin-top:2px", text: "Einmal mit Google oder Microsoft anmelden – danach geht jeder Versand ohne Passwort." }),
+        h("button", { class: "knopf ohne", style: "margin-top:6px;padding-left:0", text: "Überspringen – Passwort lieber bei jedem Versand eintippen",
+          onclick: function () { try { localStorage.setItem("rv-verbinden-spaeter", "1"); } catch (x) {} zeichne(); } }))));
+      ziel.appendChild(anmeldungKarte());
+    } else if (!S.mailtext.freigegeben) ziel.appendChild(h("div", { class: "banner blau" }, sym("info"), h("div", null, h("strong", { text: WEB ? "Schritt 2 von 3: Mailtext" : "Mailtext" }),
+      h("div", { style: "margin-top:2px", text: "Unten den Mailtext lesen, bei Bedarf anpassen und einmal freigeben. Danach geht es mit den Kunden weiter." }))));
+  }
+
+  ziel.appendChild(h("div", { class: "karte" },
+    h("div", { class: "reihe", style: "margin-bottom:2px" }, h("h2", { text: "Absender" }), h("span", { class: "rechts" }, erkannt)),
+    h("p", { class: "leise", style: "margin:2px 0 20px", text: "So steht es beim Kunden im Postfach." }),
+    fehler,
+    h("div", { class: "zwei" },
+      h("label", { class: "feld" }, h("span", { text: "Firmenname" }), name),
+      h("label", { class: "feld" }, h("span", { text: "E-Mail-Adresse" }), adresse)),
+    hinweisText, mehr,
+    h("label", { class: "schalter" }, kopie, h("div", null, h("b", { text: "Kopie jeder Mail an mich" }), h("small", { text: "Als Beleg im eigenen Posteingang. Der Kunde sieht das nicht." }))),
+    erst ? null : h("label", { class: "feld", style: "margin-top:14px" }, h("span", { text: "Zusätzliche Kopie an (freiwillig)" }), kopieAn,
+      h("small", { text: "Jede Rechnungsmail geht als Blindkopie auch an diese Adresse, z. B. an das Buchhaltungs- oder DATEV-Postfach. Der Kunde sieht das nicht. Mehrere mit Strichpunkt trennen (höchstens 3)." })),
+    erst || WEB ? null : h("label", { class: "schalter", style: "margin-top:14px" }, schonend, h("div", null, h("b", { text: "Schonend versenden" }),
+      h("small", { text: "Die Rechnungen gehen in kleinen Päckchen mit Pausen raus, damit der Mailanbieter nicht sperrt." }))),
+    erst || WEB ? null : h("div", { class: "zwei", style: "margin-top:10px" },
+      h("label", { class: "feld" }, h("span", { text: "Mails je Päckchen" }), paket),
+      h("label", { class: "feld" }, h("span", { text: "Pause danach (Minuten)" }), paketPause)),
+    h("div", { class: "reihe" }, h("button", { class: "knopf haupt", text: erst ? "Speichern und weiter" : "Speichern", onclick: function (ev) {
+      ev.target.disabled = true;
+      ruf("/api/einstellungen", { name: name.value, adresse: adresse.value, kopie: kopie.checked, server: server.value, port: port.value, sicherheit: sich.value, kopie_an: erst ? undefined : kopieAn.value,
+        paket: erst || WEB ? undefined : (schonend.checked ? paket.value : "0"), paket_pause: erst || WEB ? undefined : paketPause.value })
+        .then(function () { toast("Gespeichert"); return lade(); },
+          function (x) { ev.target.disabled = false; fehler.textContent = x.message; fehler.classList.remove("versteckt"); });
+    } }))));
+  erkenne(!e.adresse);
+  if (WEB) { mehr.classList.add("versteckt"); erkannt.classList.add("versteckt"); hinweisText.classList.add("versteckt"); }
+
+  if (erst) return;
+  if (!verbinden && !WEB) ziel.appendChild(anmeldungKarte());
+  var pflicht = h("input", { type: "checkbox", checked: e.erechnung });
+  var ersetzen = h("input", { type: "checkbox", checked: e.kasse_ersetzen });
+  var ust = h("input", { class: "eingabe", value: e.ust_id || "", placeholder: "z. B. DE123456789", style: "max-width:240px", autocomplete: "off" });
+  var nullGrund = h("input", { class: "eingabe", value: e.null_grund || "", maxlength: "200", autocomplete: "off",
+    placeholder: "z. B. Steuerfrei nach § 4 Nr. 9 Buchst. b UStG (Lotterieeinsätze)" });
+  var nullKat = h("select", { class: "eingabe", style: "max-width:480px" },
+    h("option", { value: "E", text: "steuerfrei (Kategorie E)" }), h("option", { value: "O", text: "nicht steuerbar – durchlaufender Posten (Kategorie O)" }));
+  nullKat.value = e.null_kategorie || "E";
+  var hrFeld = h("input", { class: "eingabe", value: e.handelsregister || "", maxlength: "100", autocomplete: "off", placeholder: "z. B. HRB 1234, Amtsgericht Musterstadt" });
+  var ustFehler = h("div", { class: "fehlertext versteckt" });
+  function erSpeichern() {
+    ustFehler.classList.add("versteckt");
+    // Bewusst ohne tat(): tat() zeichnet die Seite neu, dabei gingen Fehlermeldung und Eingaben verloren.
+    ruf("/api/erechnung", { pflicht: pflicht.checked, ersetzen: ersetzen.checked, ust_id: ust.value, null_grund: nullGrund.value,
+      null_kategorie: nullKat.value, handelsregister: hrFeld.value }).then(function () { toast("Gespeichert"); return lade(); },
+      function (x) {
+        pflicht.checked = S.einstellungen.erechnung; ersetzen.checked = S.einstellungen.kasse_ersetzen;   // Schalter zeigen wieder, was wirklich gilt
+        ustFehler.textContent = "Nicht gespeichert: " + x.message; ustFehler.classList.remove("versteckt");
+        toast("Nicht gespeichert", true);
+      });
+  }
+  pflicht.addEventListener("change", erSpeichern); ersetzen.addEventListener("change", erSpeichern);
+  ust.addEventListener("keydown", function (ev) { if (ev.key === "Enter") erSpeichern(); });
+  ziel.appendChild(h("div", { class: "karte" },
+    h("div", { class: "reihe", style: "margin-bottom:2px" }, h("h2", { text: "E-Rechnung (ZUGFeRD)" }),
+      h("span", { class: "rechts" }, h("span", { class: "pille " + (e.erechnung ? "gruen" : "grau"), text: e.erechnung ? "aktiv" : "aus" }))),
+    h("p", { class: "leise", style: "margin:2px 0 18px", text: "Jede Rechnung bekommt eine E-Rechnung nach EN 16931 eingebettet – die Buchhaltung des Kunden liest sie automatisch ein. Bringt die Kasse schon eine mit, wird diese geprüft und unverändert verschickt." }),
+    h("label", { class: "schalter" }, pflicht, h("div", null, h("b", { text: "Nur E-Rechnungen versenden" }),
+      h("small", { text: "Rechnungen ohne gültige E-Rechnung gehen nicht raus, sondern landen unter „Erst klären“. Ab 2027/2028 Pflicht für Geschäftskunden." }))),
+    h("label", { class: "schalter" }, ersetzen, h("div", null, h("b", { text: "Fehlerhafte E-Rechnung der Kasse ersetzen" }),
+      h("small", { text: "Wenn die E-Rechnung der Kasse nicht zur PDF passt (z. B. „bar“ statt Lastschrift), baut das Programm eine korrekte eigene." }))),
+    h("label", { class: "feld", style: "margin-top:14px" }, h("span", { text: "USt-IdNr. der Station" }), ust,
+      h("small", { text: "Pflichtangabe in jeder E-Rechnung (EN 16931). Wird genommen, wenn sie nicht auf der Rechnung der Kasse steht. Steht auf Briefen vom Finanzamt oder beim Steuerberater." })),
+    h("label", { class: "feld", style: "margin-top:14px" }, h("span", { text: "Positionen mit 0 % Steuer (z. B. Lotto) ausweisen als" }), nullKat),
+    h("label", { class: "feld" }, h("span", { text: "Grund (steht so in der E-Rechnung)" }), nullGrund,
+      h("small", { text: "Leer lassen = solche Rechnungen bleiben unter „Erst klären“ (dort gibt es dann „Optionen …“). „Nicht steuerbar“ geht nur auf Rechnungen, auf denen ausschließlich solche Positionen stehen. Den genauen Wortlaut bitte mit dem Steuerberater abstimmen." })),
+    h("label", { class: "feld" }, h("span", { text: "Handelsregisternummer der Station" }), hrFeld,
+      h("small", { text: "Pflicht für „nicht steuerbar“ (dann darf keine USt-IdNr. in der E-Rechnung stehen). Sonst freiwillig." })),
+    ustFehler,
+    h("div", { class: "reihe" }, knopf("Angaben speichern", "", erSpeichern, "haken"))));
+  nullGrund.addEventListener("keydown", function (ev) { if (ev.key === "Enter") erSpeichern(); });
+  var ed = mailtextEditor(function () { if (!S.kunden.liste.length) { ansicht = "kunden"; } });
+  ziel.appendChild(h("div", { class: "karte" },
+    h("div", { class: "reihe", style: "margin-bottom:18px" }, h("h2", { text: "Mailtext" }),
+      h("span", { class: "rechts" }, S.mailtext.freigegeben ? h("span", { class: "pille gruen", text: "freigegeben" }) : h("span", { class: "pille gelb", text: "noch nicht freigegeben" }))),
+    ed.teil, h("div", { class: "reihe", style: "margin-top:6px" }, ed.knopf)));
+  ziel.appendChild(datenKarte());
+  if (S.einrichtung) ziel.appendChild(h("p", { style: "text-align:center;margin:0" }, knopf("Einrichtung noch einmal durchgehen", "ohne", function () { einrPause = false; einrGeh(0); })));
+  ziel.appendChild(h("p", { class: "ganz-leise", style: "text-align:center", text: versionText() }));
+}
+
+/* ---------- Verlauf ---------- */
+var verlaufSuche = "", verlaufStatus = "", verlaufZeit = "", verlaufKunde = "";
+function tagText(versatz) {   // heutiges Datum (+ Versatz in Tagen) als JJJJ-MM-TT in Ortszeit, wie im Protokoll
+  var d = new Date(); d.setDate(d.getDate() + versatz);
+  return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+}
+var MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+function monatName(zeit) { var j = zeit.slice(0, 4), m = parseInt(zeit.slice(5, 7), 10); return (MONATE[m - 1] || "") + " " + j; }
+
+function ansichtVerlauf(ziel) {
+  ziel.appendChild(h("h1", { text: "Verlauf" }));
+  ziel.appendChild(h("p", { class: "unterzeile", text: "Welche Rechnung ging wann an wen. Eine Kopie jeder gesendeten Rechnung liegt im Archiv." }));
+  var v = S.verlauf || [];
+  var such = h("input", { class: "eingabe", id: "verlaufsuche", placeholder: "Suchen nach Kunde, Rechnungsnummer oder E-Mail", value: verlaufSuche,
+    oninput: function (e) { verlaufSuche = e.target.value; zeichne(); } });
+  ziel.appendChild(h("div", { class: "reihe", style: "margin-bottom:12px" },
+    h("div", { class: "suche" }, sym("suche"), such),
+    WEB ? null : h("span", { class: "rechts" }, knopf("Archiv öffnen", "", function () { tat("/api/ordner-oeffnen", { was: "archiv" }); }, "ordner"))));
+  if (!v.length) {
+    ziel.appendChild(h("div", { class: "karte leer" }, h("div", { class: "kreis" }, sym("uhr")), h("h2", { text: "Noch nichts versendet" }),
+      h("p", { text: "Sobald Rechnungen rausgehen, stehen sie hier – mit Datum, Empfänger und Betrag." })));
+    return;
+  }
+  var q = verlaufSuche.trim().toLowerCase();
+  var passtSuche = function (x) { return !q || [x.kundenname, x.kundennummer, x.rechnungsnummer, x.empfaenger, x.datei].join(" ").toLowerCase().indexOf(q) >= 0; };
+  var passtZeit = function (x) {
+    if (!verlaufZeit) return true;
+    if (verlaufZeit === "heute") return x.zeit.slice(0, 10) === tagText(0);
+    if (verlaufZeit === "woche") return x.zeit.slice(0, 10) >= tagText(-6);
+    return x.zeit.slice(0, 7) === verlaufZeit;
+  };
+  var passtKunde = function (x) { return !verlaufKunde || x.kundennummer === verlaufKunde; };
+  // Auswahl, die es in den Daten nicht (mehr) gibt, zurücknehmen – sonst bliebe die Liste rätselhaft leer.
+  var monate = [], kunden = {};
+  v.forEach(function (x) {
+    var m = x.zeit.slice(0, 7);
+    if (monate.indexOf(m) < 0) monate.push(m);
+    if (!kunden[x.kundennummer]) kunden[x.kundennummer] = x.kundenname || ("Kunde " + x.kundennummer);
+  });
+  if (verlaufZeit && verlaufZeit !== "heute" && verlaufZeit !== "woche" && monate.indexOf(verlaufZeit) < 0) verlaufZeit = "";
+  if (verlaufKunde && !kunden[verlaufKunde]) verlaufKunde = "";
+  var ohneStatus = v.filter(function (x) { return passtSuche(x) && passtZeit(x) && passtKunde(x); });
+  var zahl = function (s) { return ohneStatus.filter(function (x) { return !s || x.status === s; }).length; };
+  var statusKnopf = function (wert, name) {
+    return h("button", { class: "chip filter" + (verlaufStatus === wert ? " an" : ""), type: "button", "aria-pressed": verlaufStatus === wert ? "true" : "false",
+      text: name + " (" + zahl(wert) + ")", onclick: function () { verlaufStatus = wert; zeichne(); } });
+  };
+  var zeitWahl = h("select", { class: "eingabe", id: "verlaufzeit", "aria-label": "Zeitraum", onchange: function (e) { verlaufZeit = e.target.value; zeichne(); } },
+    [["", "Gesamter Zeitraum"], ["heute", "Heute"], ["woche", "Letzte 7 Tage"]].concat(monate.map(function (m) { return [m, monatName(m)]; }))
+      .map(function (o) { return h("option", { value: o[0], text: o[1] }); }));
+  zeitWahl.value = verlaufZeit;
+  var kundenWahl = h("select", { class: "eingabe", id: "verlaufkunde", "aria-label": "Kunde", onchange: function (e) { verlaufKunde = e.target.value; zeichne(); } },
+    [h("option", { value: "", text: "Alle Kunden" })].concat(Object.keys(kunden).sort(function (a, b) { return kunden[a].localeCompare(kunden[b], "de"); })
+      .map(function (nr) { return h("option", { value: nr, text: kunden[nr] }); })));
+  kundenWahl.value = verlaufKunde;
+  var gefiltert = verlaufStatus || verlaufZeit || verlaufKunde || q;
+  ziel.appendChild(h("div", { class: "filterzeile" },
+    h("div", { class: "reihe" },
+      statusKnopf("", "Alle"), statusKnopf("gesendet", "Gesendet"), statusKnopf("fehlgeschlagen", "Nicht gesendet"), statusKnopf("unklar", "Unklar"),
+    gefiltert ? h("button", { class: "chip filter", type: "button", text: "Filter zurücksetzen",
+      onclick: function () { verlaufStatus = ""; verlaufZeit = ""; verlaufKunde = ""; verlaufSuche = ""; zeichne(); } }) : null),
+    h("div", { class: "reihe" }, zeitWahl, kundenWahl)));
+  var liste = ohneStatus.filter(function (x) { return !verlaufStatus || x.status === verlaufStatus; });
+  if (!liste.length) { ziel.appendChild(h("p", { class: "leise", text: "Nichts passt zu Suche und Filter." })); return; }
+  if (gefiltert) ziel.appendChild(h("p", { class: "leise", style: "margin:-6px 0 14px", text: liste.length + " von " + mehrzahl(v.length, "Eintrag", "Einträgen") }));
+  var gruppen = [], aktuell = null;
+  liste.forEach(function (x) {
+    var m = monatName(x.zeit);
+    if (!aktuell || aktuell.name !== m) { aktuell = { name: m, eintraege: [] }; gruppen.push(aktuell); }
+    aktuell.eintraege.push(x);
+  });
+  gruppen.forEach(function (g) {
+    var anzahl = g.eintraege.filter(function (x) { return x.status === "gesendet"; }).length;
+    ziel.appendChild(h("div", { class: "gruppe" },
+      h("div", { class: "gruppe-kopf" }, g.name, h("span", { class: "leise", text: verlaufStatus && verlaufStatus !== "gesendet"
+        ? mehrzahl(g.eintraege.length, "Eintrag", "Einträge") : mehrzahl(anzahl, "Rechnung gesendet", "Rechnungen gesendet") })),
+      h("div", { class: "liste" }, g.eintraege.map(function (x) {
+        var f = x.status === "gesendet" ? "gruen" : x.status === "unklar" ? "gelb" : "rot";
+        var text = { gesendet: "gesendet", unklar: "unklar", fehlgeschlagen: "nicht gesendet" }[x.status] || x.status;
+        return h("div", { class: "eintrag" },
+          h("div", { class: "ico-status " + f }, sym(x.status === "gesendet" ? "haken" : x.status === "unklar" ? "frage" : "x")),
+          h("div", { style: "min-width:0" },
+            h("div", { class: "titel", text: x.kundenname || ("Kunde " + x.kundennummer) }),
+            h("div", { class: "zeile2", text: ["Rechnung " + x.rechnungsnummer, x.datum, x.zeit.slice(8, 10) + "." + x.zeit.slice(5, 7) + ". " + x.zeit.slice(11, 16) + " Uhr"].join(" · ") }),
+            x.empfaenger ? h("div", { class: "zeile2", text: "an " + x.empfaenger }) : null,
+            x.meldung ? h("div", { class: f === "gruen" ? "zeile2" : "grund", text: x.meldung }) : null,
+            x.status === "gesendet" && x.id ? h("div", { class: "aktion" }, archivPdfKnopf(x)) : null),
+          h("div", { style: "text-align:right" }, h("div", { class: "betrag", text: geld(x.betrag) }), h("span", { class: "pille " + f, style: "margin-top:4px", text: text })));
+      }))));
+  });
+}
+
+/* ---------- Hilfe ---------- */
+function versionText() { return "Rechnungsversand " + S.version + (S.station ? " · " + S.station : ""); }
+function ansichtHilfe(ziel) {
+  ziel.appendChild(h("h1", { text: "Hilfe" }));
+  ziel.appendChild(h("p", { class: "unterzeile", text: "Antworten auf die häufigsten Fragen." }));
+  var fragen = [
+    ["Wie läuft der monatliche Versand?", "USB-Stick einstecken → „Versenden“ → „Ordner auswählen“ → prüfen → Passwort eintippen → „Senden“. Jede Rechnung geht als eigene Mail mit PDF an den passenden Kunden."],
+    ["Woher weiß das Programm, wer welche Rechnung bekommt?", "Über die Kundennummer auf der Rechnung. Sie muss unter „Kunden“ mit derselben Nummer angelegt sein. Fehlt ein Kunde, steht die Rechnung unter „Erst klären“ – mit einem Knopf, um den Kunden direkt anzulegen."],
+    ["Kann eine Rechnung doppelt rausgehen?", "Nein. Jede gesendete Rechnung steht im Verlauf. Wird derselbe Ordner noch einmal geladen, stehen bereits gesendete Rechnungen unter „Schon gesendet“ und gehen nicht noch einmal raus – außer man setzt bewusst den Haken „Noch einmal senden“."],
+    ["Was bedeutet „unklar“?", "Die Verbindung brach genau beim Senden ab. Ob die Mail angekommen ist, lässt sich dann nicht sicher sagen. Liegt eine Kopie der Mail in Ihrem Posteingang, ging sie raus. Sonst bitte beim Kunden nachfragen: Im Ordner „Gesendet“ erscheinen diese Mails bei vielen Anbietern nicht. Nur wenn nichts ankam: „Noch einmal senden“ anhaken."],
+    ["„Anmeldung abgelehnt“ – was tun?", anbieterHinweis(S.einstellungen.server) + " Danach erneut versuchen."],
+    ["Was ist mit der E-Rechnung (ZUGFeRD)?", "Jede Rechnung geht als E-Rechnung raus: eine normale PDF, in der unsichtbar eine Datei „factur-x.xml“ steckt. Die Buchhaltungssoftware des Kunden liest daraus alle Daten automatisch. Erzeugt die Kasse schon eine, prüft das Programm sie (Schema, Nummer, Betrag, Steuer, Zahlungsart). Sonst baut es selbst eine aus den Lieferschein-Positionen. In Adobe Reader sieht man sie links unter der Büroklammer."],
+    ["Wird mein Passwort gespeichert?", WEB ? "Nein. Sie sind mit Ihrem Firmenkonto angemeldet, ein Mail-Passwort gibt es hier nicht."
+      : "Nein. Das Passwort wird bei jedem Versand neu eingetippt, nur für diesen einen Versand verwendet und nirgends gespeichert."],
+    ["Welche Rechnungen kann das Programm lesen?", "PDF-Rechnungen mit Text (keine eingescannten Bilder), auf denen Kundennummer, Rechnungsnummer, Datum und Betrag beschriftet sind – z. B. „Kundennummer: 201“, „Rechnungsnummer: RE-2026-001“, „Rechnungsdatum“, „Gesamtbetrag“. Was nicht eindeutig ist, landet unter „Erst klären“ und geht nicht raus."],
+    ["Wo liegen meine Daten?", WEB ? "Auf dem Server des Rechnungsversands in Deutschland, getrennt von allen anderen Stationen. Gesendete Mails liegen zusätzlich in Ihrem Postfach unter „Gesendete Elemente“. Unter „Einstellungen → Daten & Sicherung“ können Sie jederzeit alles als ZIP herunterladen."
+      : "Im Ordner „" + (S.daten_ordner || "Dokumente\\Rechnungsversand") + "“: Kunden, Einstellungen, Verlauf und eine Kopie jeder gesendeten Rechnung. Alles wird von selbst doppelt gesichert, siehe „Einstellungen → Daten & Sicherung“."]
+  ];
+  ziel.appendChild(h("div", { class: "liste" }, fragen.map(function (f) {
+    var d = h("details", { class: "eintrag", style: "display:block;cursor:pointer" },
+      h("summary", { class: "titel", style: "list-style:none;display:flex;gap:10px;align-items:center" }, h("span", { class: "ico-status grau" }, sym("frage")), f[0]),
+      h("p", { class: "leise", style: "margin:10px 0 2px 34px", text: f[1] }));
+    return d;
+  })));
+  ziel.appendChild(h("div", { class: "karte", style: "margin-top:18px" },
+    h("h2", { text: S.support ? "Etwas funktioniert nicht?" : "Technische Infos" }),
+    S.support ? h("p", { class: "leise", style: "margin:2px 0 16px", text: "Schicken Sie uns eine kurze Beschreibung – auf Wunsch mit technischen Infos (ohne Kundendaten und ohne Passwort). Wir melden uns." })
+      : h("p", { class: "leise", style: "margin:2px 0 16px", text: "Version, Windows und Fehlerprotokoll als Text, ohne Kundendaten und ohne Passwort." }),
+    S.support ? knopf("Problem melden", "haupt", function () { problemDialog(""); }, "mail") : technikKopierenKnopf()));
+  ziel.appendChild(h("p", { class: "ganz-leise", style: "text-align:center;margin-top:24px", text: versionText() }));
+}
+
+function verbindenOffen() {
+  if (WEB || !S || S.zugang.art || S.einstellungen.fehler.length) return false;
+  if (!S.zugang.google && !S.zugang.microsoft) return false;      // ein Passwort wird nie gespeichert: nichts zu verbinden
+  if (S.einstellungen.server === "127.0.0.1" || S.einstellungen.server === "localhost") return false;
+  try { if (localStorage.getItem("rv-verbinden-spaeter")) return false; } catch (x) {}
+  return true;
+}
+
+function schritteKasten(titel, schritte, hinweis) {
+  return h("div", { class: "vorschau", style: "white-space:normal;margin-bottom:16px" }, h("strong", { text: titel }),
+    h("ol", { style: "margin:8px 0 0;padding-left:20px;line-height:1.7" }, schritte.map(function (s) { return h("li", { text: s }); })),
+    hinweis ? h("p", { class: "ganz-leise", style: "margin:8px 0 0", text: hinweis }) : null);
+}
+function telekomSchritte() {
+  return schritteKasten("Einmalig bei der Telekom ein Passwort anlegen (2 Minuten):", [
+    "Im Browser im Telekom-Kundencenter einloggen.",
+    "„Login-Daten“ öffnen, dann „Weitere Passwörter“.",
+    "Ein „Passwort für E-Mail-Programme“ anlegen.",
+    "Dieses Passwort beim Versand eintippen."], "Das normale Telekom-Passwort funktioniert hier nicht.");
+}
+function gmailSchritte() {
+  return schritteKasten("Einmalig bei Google ein App-Passwort anlegen (2 Minuten):", [
+    "Im Browser myaccount.google.com/apppasswords öffnen und einloggen. Dafür muss die Bestätigung in zwei Schritten an sein.",
+    "Einen Namen eintippen, z. B. Rechnungsversand, und auf „Erstellen“ klicken.",
+    "Das 16-stellige Passwort beim Versand eintippen."], "Das normale Google-Passwort funktioniert hier nicht.");
+}
+function webdeSchritte(server) {
+  var n = server === "smtp.web.de" ? "WEB.DE" : server === "mail.gmx.net" ? "GMX" : "";
+  if (!n) return server === "securesmtp.t-online.de" ? telekomSchritte() : server === "smtp.gmail.com" ? gmailSchritte()
+    : server === "smtp-mail.outlook.com" ? banner("gelb", "Outlook- und Hotmail-Adressen gehen meist nicht.", ["Microsoft lässt die Anmeldung mit Passwort hier nicht mehr zu. Nehmen Sie am besten ein anderes Postfach der Tankstelle."]) : null;
+  var url = n === "WEB.DE" ? "https://web.de/" : "https://www.gmx.net/";
+  return h("div", { class: "vorschau", style: "white-space:normal;margin-bottom:16px" },
+    h("strong", { text: "Einmalig bei " + n + " freischalten (2 Minuten):" }),
+    h("ol", { style: "margin:8px 0 0;padding-left:20px;line-height:1.7" },
+      h("li", null, "Im Browser bei ", h("a", { href: url, target: "_blank", rel: "noopener", text: n }), " einloggen."),
+      h("li", { text: "Links unten auf „Einstellungen“ (Zahnrad) im E-Mail-Bereich." }),
+      h("li", { text: "„POP3/IMAP Abruf“ öffnen → „POP3 und IMAP Zugriff erlauben“ anhaken → Speichern." }),
+      h("li", { text: "Ist bei " + n + " die Zwei-Faktor-Anmeldung an: in den Sicherheitseinstellungen ein eigenes Passwort für E-Mail-Programme erstellen und beim Versand DAS eintippen." }),
+      h("li", { text: "Beim Versand das Passwort eintippen." })),
+    h("p", { class: "ganz-leise", style: "margin:8px 0 0", text: n + " schaltet den Zugriff nach längerer Nichtnutzung manchmal wieder aus. Kommt später „Anmeldung abgelehnt“: Schritt 3 wiederholen." }));
+}
+
+function zugangText() {
+  var z = S.zugang;
+  return z.art === "google" ? "Angemeldet mit Google: " + z.konto : z.art === "microsoft" ? "Angemeldet mit Microsoft: " + z.konto
+    : "";
+}
+
+var anmeldeTakt = null, anmeldeFehler = "";
+function anmeldungKarte() {
+  var z = S.zugang, laeuft = z.anmeldung && z.anmeldung.zustand === "wartet";
+  var srv = S.einstellungen.server;
+  if (laeuft && !anmeldeTakt) anmeldeTakt = setInterval(lade, 1500);
+  if (!laeuft && anmeldeTakt) { clearInterval(anmeldeTakt); anmeldeTakt = null; }
+  var fehler = h("div", { class: "fehlertext versteckt" });
+  if (anmeldeFehler) { fehler.textContent = anmeldeFehler; fehler.classList.remove("versteckt"); }
+  if (z.anmeldung && z.anmeldung.zustand === "fehler") { fehler.textContent = z.anmeldung.fehler; fehler.classList.remove("versteckt"); }
+  function login(anbieter) {
+    tat("/api/anmelden", { anbieter: anbieter }, function () { toast("Bitte im Browser anmelden – danach kommen Sie automatisch zurück."); });
+  }
+  var knoepfe = h("div", { class: "reihe", style: "margin-bottom:16px" },
+    knopf("Mit Google anmelden", "", function () { login("google"); }, "mail", !z.google || laeuft),
+    knopf("Mit Microsoft anmelden", "", function () { login("microsoft"); }, "mail", !z.microsoft || laeuft));
+  return h("div", { class: "karte" },
+    h("div", { class: "reihe", style: "margin-bottom:2px" }, h("h2", { text: "Anmeldung am Postfach" }),
+      h("span", { class: "rechts" }, h("span", { class: "pille " + (z.art ? "gruen" : "grau"), text: z.art ? "angemeldet" : "Passwort bei jedem Versand" }))),
+    h("p", { class: "leise", style: "margin:2px 0 18px", text: z.art ? zugangText() + "." : "Beim Senden fragt das Programm nach dem Passwort für " + (S.einstellungen.adresse || "Ihr Postfach") + ". Es wird nicht gespeichert." }),
+    fehler,
+    laeuft ? h("div", { class: "banner blau" }, sym("lade", "dreht"), h("div", null, h("strong", { text: "Anmeldung im Browser läuft …" }),
+      h("div", { text: "Bitte im geöffneten Browserfenster anmelden und zustimmen. Danach geht es hier automatisch weiter." }))) : null,
+    z.art ? h("div", { class: "reihe" }, knopf("Abmelden", "gefahr", function () {
+      frage("Abmelden?", "Die gespeicherte Anmeldung wird von diesem PC gelöscht. Danach muss beim Versand wieder ein Passwort eingetippt werden.", "Abmelden",
+        function () { tat("/api/abmelden", {}, function () { toast("Abgemeldet"); }); });
+    }, "x")) : h("div", null,
+      z.google || z.microsoft ? h("div", { style: "font-size:13px;font-weight:600;margin-bottom:8px", text: "Gmail oder Outlook:" }) : null, z.google || z.microsoft ? knoepfe : null,
+      z.google || z.microsoft ? h("div", { style: "font-size:13px;font-weight:600;margin-bottom:8px", text: "Oder: Passwort bei jedem Versand eintippen" }) : null,
+      webdeSchritte(srv),
+      webdeSchritte(srv) ? null : h("p", { class: "ganz-leise", style: "margin-top:8px", text: anbieterHinweis(srv) })));
+}
+
+function technikKopierenKnopf(zusatz) {
+  return knopf("Technische Infos kopieren", "haupt", function () {
+    ruf("/api/technik", {}).then(function (j) {
+      var text = (zusatz ? "Meldung: " + zusatz + "\n\n" : "") + j.text;
+      return navigator.clipboard.writeText(text).then(function () { toast("Kopiert – einfügen mit Strg+V"); });
+    }).catch(function (e) { toast(e.message || "Kopieren ging nicht", true); });
+  }, "mail");
+}
+function problemDialog(vorgabe) {
+  var text = h("textarea", { class: "eingabe", style: "min-height:140px", placeholder: "Was haben Sie gemacht, was ist passiert, welche Meldung kam?" });
+  text.value = vorgabe ? "Fehlermeldung: " + vorgabe + "\n\n" : "";
+  var kontakt = h("input", { class: "eingabe", value: S.einstellungen.adresse || "", placeholder: "Ihre E-Mail-Adresse für Rückfragen" });
+  var technik = h("input", { type: "checkbox", checked: true });
+  var pw = h("input", { type: "password", class: "eingabe", autocomplete: "off", placeholder: "E-Mail-Passwort" });
+  var fehler = h("div", { class: "fehlertext versteckt" });
+  var senden = h("button", { class: "knopf haupt", text: "Meldung senden" });
+  var zeigen = h("button", { class: "knopf ohne", type: "button", text: "Was wird mitgeschickt?" });
+  var vorschau = h("pre", { class: "vorschau versteckt", style: "max-height:220px;overflow:auto;font-size:12px" });
+  zeigen.addEventListener("click", function () {
+    ruf("/api/technik", {}).then(function (j) { vorschau.textContent = j.text; vorschau.classList.remove("versteckt"); }, function (e) { toast(e.message, true); });
+  });
+  var zu = dialog([
+    h("h2", { text: "Problem melden" }),
+    h("p", { class: "leise", style: "margin:0 0 18px", text: "Die Meldung geht an den Support (" + S.support + ") – über Ihr eigenes Postfach." }),
+    fehler,
+    h("label", { class: "feld" }, h("span", { text: "Beschreibung" }), text),
+    h("label", { class: "feld" }, h("span", { text: "Rückmeldung an" }), kontakt),
+    h("label", { class: "schalter" }, technik, h("div", null, h("b", { text: "Technische Infos mitsenden" }),
+      h("small", { text: "Version, Windows, Einstellungen, Fehlerprotokoll – keine Kundendaten, kein Passwort." }))),
+    zeigen, vorschau,
+    WEB || S.zugang.art || S.einstellungen.fehler.length ? null : h("label", { class: "feld", style: "margin-top:12px" }, h("span", { text: "Passwort für " + S.einstellungen.adresse }), pw),
+    h("div", { class: "knoepfe" },
+      h("button", { class: "knopf links", text: "Text kopieren", onclick: function () {
+        var inhalt = "An: " + S.support + "\n\n" + text.value;
+        (navigator.clipboard ? navigator.clipboard.writeText(inhalt) : Promise.reject()).then(function () { toast("Kopiert – in eine eigene Mail an " + S.support + " einfügen"); },
+          function () { toast("Kopieren ging nicht – bitte Text markieren und Strg+C", true); });
+      } }),
+      h("button", { class: "knopf", text: "Abbrechen", onclick: function () { zu(); } }), senden)], true);
+  senden.addEventListener("click", function () {
+    senden.disabled = true; fehler.classList.add("versteckt");
+    ruf("/api/problem-melden", { text: text.value, kontakt: kontakt.value, technik: technik.checked, passwort: pw.value }).then(function () {
+      zu(); toast("Danke! Die Meldung ist raus.");
+    }, function (e) { senden.disabled = false; fehler.textContent = e.message + " – Sie können den Text auch kopieren und selbst schicken."; fehler.classList.remove("versteckt"); });
+  });
+}
+
+function datenKarte() {
+  return h("div", { class: "karte" }, S.sicherung ? null : sicherungsHinweis(),
+    S.letzte_sicherung && !S.sicherung ? h("p", { class: "ganz-leise", style: "float:right;margin:4px 0 0", text: "Letzte Sicherung: " + S.letzte_sicherung.slice(0, 16) }) : null,
+    h("h2", { text: "Daten & Sicherung" }),
+    h("p", { class: "leise", style: "margin:2px 0 18px", text: WEB
+      ? "Kunden, Einstellungen, Verlauf und Archiv liegen getrennt von anderen Stationen auf dem Server. Mit „Sicherung herunterladen“ bekommen Sie jederzeit alles als ZIP-Datei."
+      : "Kunden, Einstellungen, Verlauf und Archiv liegen in " + (S.daten_ordner || "") + ". Alles wird von selbst doppelt gesichert: beim Start, nach jedem Versand und beim Beenden. Dazu kommt an beiden Orten jeden Monat eine eigene Monatssicherung (Ordner „Monatssicherungen“), die nie gelöscht wird." }),
+    S.sicherung ? sicherungsZeilen() : null,
+    h("div", { class: "reihe" },
+      WEB ? knopf("Sicherung herunterladen", "haupt", sicherungHerunterladen, "ordner") : null,
+      WEB ? null : knopf("Jetzt sichern", "haupt", sicherungJetzt, "neu"),
+      WEB ? null : knopf("Zusätzliche Kopie als ZIP", "", function () {
+        toast("Bitte Ziel wählen – das Fenster liegt evtl. hinter diesem.");
+        tat("/api/sicherung", {}, function (j) { if (j.datei) toast("Gesichert: " + j.datei.split(/[\\/]/).pop()); });
+      }, "ordner"),
+      WEB ? null : knopf("Datenordner öffnen", "", function () { tat("/api/ordner-oeffnen", { was: "daten" }); }, "ordner")));
+}
+
+/* ---------- Automatische doppelte Sicherung (nur lokale Version) ---------- */
+function sicherungsOrt() {
   if (beschaeftigt) return;
-  beschaeftigt = true;
-  melde();
-  if (S) zeichneSenden();
-  ruf(weg, daten).then(function (j) { if (danach) danach(j); }, function (e) { melde("rot", e.message); })
-    .then(function () { beschaeftigt = false; return lade(); });
+  beschaeftigt = true; zeichne();
+  toast("Das Auswahlfenster ist offen – evtl. hinter diesem Fenster.");
+  ruf("/api/sicherung-ort", {}).then(function (j) {
+    beschaeftigt = false;
+    if (j.gewaehlt) toast("Zweite Sicherung ist eingerichtet");
+    return lade();
+  }, function (e) { beschaeftigt = false; toast(e.message, true); return lade(); });
+}
+function zeitDeutsch(z) { return z ? tagAnzeige(z) + " um " + z.slice(11, 16) + " Uhr" : ""; }
+function sicherungsZeilen() {
+  return h("div", { class: "liste", style: "margin-bottom:18px" }, S.sicherung.map(function (o) {
+    var farbe = o.fehler ? "rot" : o.ort ? "gruen" : "gelb";
+    return h("div", { class: "eintrag" }, h("div", { class: "ico-status " + farbe }, sym(farbe === "gruen" ? "haken" : "warn")),
+      h("div", { style: "min-width:0" },
+        h("div", { class: "titel", text: o.nr === 1 ? "Erste Sicherung: auf diesem PC" : "Zweite Sicherung: ein zweiter Ordner" }),
+        h("div", { class: "zeile2", text: o.ort || (o.nr === 1 ? "Wird gleich angelegt." : "Noch nicht eingerichtet.") }),
+        o.zeit ? h("div", { class: "zeile2", text: "Zuletzt gesichert am " + zeitDeutsch(o.zeit) }) : null,
+        o.fehler ? h("div", { class: "grund", text: o.fehler }) : null,
+        o.gleiche_platte ? h("div", { class: "hinw", text: "Liegt auf derselben Festplatte wie die Daten. Das reicht gegen versehentliches Löschen. Geht die Festplatte selbst kaputt, hilft nur ein Ort außerhalb: OneDrive, ein Netzlaufwerk oder ein USB-Stick." }) : null),
+      o.nr === 2 ? knopf(o.ort ? "Ändern" : "Ort auswählen", o.ort ? "" : "haupt", sicherungsOrt, "ordner") : null);
+  }));
+}
+/* Gelber Hinweis, wenn nicht alles doppelt gesichert ist – sonst null */
+function doppeltHinweis() {
+  if (!S.sicherung) return null;
+  var eins = S.sicherung[0], zwei = S.sicherung[1];
+  if (!zwei.ort) return banner("gelb", "Ihre Daten sind erst einmal gesichert.",
+    ["Richten Sie eine zweite Sicherung ein: Dafür reicht ein normaler Ordner. Danach läuft alles von selbst."], knopf("Ort auswählen", "", sicherungsOrt, "ordner"));
+  if (eins.fehler || zwei.fehler) return banner("gelb", (zwei.fehler ? "Zweite" : "Erste") + " Sicherung ist nicht aktuell.",
+    [(zwei.fehler || eins.fehler) + (zwei.fehler && zwei.zeit ? " Zuletzt gesichert am " + zeitDeutsch(zwei.zeit) + "." : "")],
+    knopf("Noch einmal versuchen", "", sicherungJetzt, "neu"));
+  return null;
+}
+function sicherungJetzt() {
+  tat("/api/sicherung-jetzt", {}, function (j) { toast(j.alles ? "Alles doppelt gesichert" : "Nicht alles gesichert – siehe Hinweis", !j.alles); });
 }
 
-$("k-ordner").addEventListener("click", function () {
-  melde("gelb", "Das Auswahlfenster ist offen. Es liegt manchmal hinter dem Browser.");
-  beschaeftigt = true; zeichneSenden();
-  ruf("/api/ordner-waehlen", {}).then(function () { melde(); }, function (e) { melde("rot", e.message); })
-    .then(function () { beschaeftigt = false; return lade(); });
-});
-$("k-einlesen").addEventListener("click", function () { tat("/api/einlesen", {}); });
-$("k-kunden").addEventListener("click", function () {
-  tat("/api/kunden-oeffnen", {}, function () { melde("gelb", "Die Kundentabelle öffnet sich im Tabellenprogramm (z.B. Excel). Nach dem Speichern dort schließen und hier auf Neu einlesen klicken."); });
-});
-$("k-text").addEventListener("click", function () {
-  tat("/api/mailtext", { betreff: $("betreff").value, text: $("text").value }, function () { textGeladen = false; });
-});
-["betreff", "text"].forEach(function (i) { $(i).addEventListener("input", function () { if (S) zeichne(); }); });
+/* ---------- Geführte Einrichtung beim ersten Start (nur lokale Version) ---------- */
+var einrPause = false, einrEntwurf = null;
+function einrichtungOffen() { return !!(S && S.einrichtung && !S.einrichtung.fertig); }
+function einrGeh(n) {
+  return ruf("/api/einrichtung", { schritt: n, fertig: false }).then(function () {
+    return lade().then(function () { document.querySelector("main").scrollTop = 0; });
+  }, function (e) { toast(e.message, true); });
+}
+function einrFertig() {
+  ruf("/api/einrichtung", { schritt: 0, fertig: true }).then(function () {
+    if (S.lauf.ende) gesehenEnde = S.lauf.ende;
+    ansicht = "senden"; schritt = 0; einrEntwurf = null;
+    toast("Einrichtung abgeschlossen"); return lade();
+  }, function (e) { toast(e.message, true); });
+}
+function einrFehler() { return h("div", { class: "fehlertext versteckt" }); }
+function einrZeige(feld, text) { feld.textContent = text; feld.classList.remove("versteckt"); document.querySelector("main").scrollTop = 0; }
 
-function sende(test) {
-  var a = auswahl(), pw = $("passwort").value;
-  if (!pw) { melde("rot", "Bitte das Mail-Passwort eintippen."); $("passwort").focus(); return; }
-  var daten;
-  if (test) {
-    var r = S.rechnungen.filter(function (x) { return a.ids.indexOf(x.id) >= 0 && x.lesbar; })[0] ||
-            S.rechnungen.filter(function (x) { return x.lesbar; })[0];
-    daten = { ids: [r.id], erneut: [], passwort: pw, test: true };
-  } else {
-    var frage = a.ids.length + (a.ids.length === 1 ? " Rechnung" : " Rechnungen") + " jetzt an die Kunden senden?" +
-                (a.erneut.length ? "\n\nAchtung: " + a.erneut.length + " davon gehen NOCH EINMAL raus." : "");
-    if (!window.confirm(frage)) return;
-    daten = { ids: a.ids, erneut: a.erneut, passwort: pw, test: false };
+function ansichtEinrichtung(ziel) {
+  var seiten = [einrStart, einrStation, einrPostfach, einrMailtext, einrKunden, einrSicherung, einrTestmail];
+  var n = S.einrichtung.schritt;
+  if (n > 1 && S.einstellungen.fehler.length) n = 1;      // ohne Absender geht nichts weiter
+  var p = seiten[n]();
+  ziel.appendChild(h("div", { class: "einr-leiste", role: "progressbar", "aria-valuemin": "1", "aria-valuemax": String(seiten.length), "aria-valuenow": String(n + 1) },
+    seiten.map(function (_s, i) { return h("i", { class: i < n ? "fertig" : i === n ? "an" : "" }); })));
+  ziel.appendChild(h("h1", { text: p.titel }));
+  ziel.appendChild(h("p", { class: "unterzeile", text: p.text }));
+  p.teile.forEach(function (t) { if (t) ziel.appendChild(t); });
+  ziel.appendChild(h("div", { class: "fuss" },
+    n ? knopf("Zurück", "", function () { einrGeh(n - 1); }, "zurueck") : null,
+    h("span", { class: "leise", text: "Schritt " + (n + 1) + " von " + seiten.length }),
+    h("span", { class: "rechts reihe" },
+      p.spaeter ? h("button", { class: "knopf ohne", text: p.spaeter.text, onclick: p.spaeter.wenn }) : null,
+      knopf(p.weiter.text || "Weiter", "haupt", p.weiter.wenn, n === seiten.length - 1 ? "haken" : "pfeil", p.weiter.aus))));
+}
+
+function einrStart() {
+  return { titel: "Willkommen" + (S.station ? ", " + S.station : "") , text: "Wir richten jetzt alles gemeinsam ein. Das dauert etwa 15 Minuten.", teile: [
+    h("div", { class: "karte" }, h("h2", { text: "Das brauchen Sie" }),
+      h("ul", { class: "einr-liste" },
+        h("li", { text: "die E-Mail-Adresse der Tankstelle und das Passwort dazu" }),
+        h("li", { text: "die USt-IdNr. der Tankstelle (steht auf Briefen vom Finanzamt)" }),
+        h("li", { text: "ein paar Rechnungs-PDFs aus der Kasse" }))),
+    h("div", { class: "banner blau" }, sym("info"), h("div", null, h("strong", { text: "Es geht noch nichts an Kunden raus." }),
+      h("div", { style: "margin-top:2px", text: "Am Ende schicken Sie eine Testmail nur an sich selbst. Sie können jederzeit unterbrechen und später weitermachen." })))],
+    weiter: { text: "Los geht’s", wenn: function () { einrGeh(1); } },
+    spaeter: { text: "Später einrichten", wenn: function () { einrPause = true; ansicht = "senden"; zeichne(); } } };
+}
+
+function einrStation() {
+  var e = S.einstellungen;
+  if (!einrEntwurf) einrEntwurf = { name: e.name || S.station || "", adresse: e.adresse, ust: e.ust_id || "", hr: e.handelsregister || "",
+    server: e.server, port: String(e.port), sich: e.sicherheit, mehr: false, ohneUst: false };
+  var w = einrEntwurf, fehler = einrFehler();
+  function feld(id, schluessel, platz, weiteres) {
+    var f = h("input", Object.assign({ class: "eingabe", id: id, value: w[schluessel], placeholder: platz, autocomplete: "off" }, weiteres || {}));
+    f.addEventListener("input", function () { w[schluessel] = f.value; });
+    return f;
   }
-  $("passwort").value = "";
-  tat("/api/senden", daten, function () { erneut = {}; });
+  var name = feld("ei-name", "name", "Muster GmbH"), adresse = feld("ei-adresse", "adresse", "name@t-online.de");
+  var server = feld("ei-server", "server", ""), port = feld("ei-port", "port", "", { inputmode: "numeric" });
+  var sich = h("select", { class: "eingabe", id: "ei-sich", onchange: function () { w.sich = sich.value; } },
+    h("option", { value: "starttls", text: "STARTTLS (meist Port 587)" }), h("option", { value: "ssl", text: "SSL/TLS (meist Port 465)" }),
+    e.sicherheit === "keine" ? h("option", { value: "keine", text: "Keine (nur Testmodus auf diesem PC)" }) : null);
+  sich.value = w.sich;
+  var erkannt = h("small", { class: "ganz-leise", style: "display:block;margin-top:5px" });
+  var mehr = h("details", { style: "margin-top:4px", open: w.mehr },
+    h("summary", { style: "cursor:pointer;color:var(--akzent);font-size:14px;font-weight:550;margin-bottom:12px", text: "Postausgangsserver" }),
+    h("p", { class: "ganz-leise", style: "margin:0 0 12px", text: "Steht beim E-Mail-Anbieter unter „SMTP“ oder „Postausgang“. Bei bekannten Anbietern füllt das Programm alles selbst aus." }),
+    h("div", { class: "zwei" }, h("label", { class: "feld" }, h("span", { text: "Server (SMTP)" }), server),
+      h("div", { class: "zwei port" }, h("label", { class: "feld" }, h("span", { text: "Port" }), port), h("label", { class: "feld" }, h("span", { text: "Verschlüsselung" }), sich))));
+  mehr.addEventListener("toggle", function () { w.mehr = mehr.open; });
+  function erkenne(setzen) {
+    var dom = (w.adresse.split("@")[1] || "").trim().toLowerCase(), a = S.anbieter[dom];
+    if (a && setzen) {
+      w.server = server.value = a.server; w.port = port.value = String(a.port); w.sich = sich.value = a.sicherheit;
+      mehr.open = false;
+    }
+    var n = anbieterName(w.server.trim().toLowerCase());
+    erkannt.textContent = !dom ? "" : a ? "Erkannt: " + n : dom.indexOf(".") > 0 ? "Eigener Mailserver: bitte unten den Postausgangsserver eintragen." : "";
+    if (dom && !a && dom.indexOf(".") > 0 && dom.split(".").pop().length > 1 && setzen) mehr.open = true;
+  }
+  adresse.addEventListener("input", function () { erkenne(true); });
+  erkenne(!e.adresse);
+  function weiter(ev) {
+    fehler.classList.add("versteckt");
+    var tipp = tippfehler(w.adresse);
+    if (tipp && w.tipp !== w.adresse) { w.tipp = w.adresse; einrZeige(fehler, tipp + ". Ist die Adresse richtig, einfach noch einmal auf Weiter klicken."); return; }
+    if (!w.ust.trim() && !w.ohneUst) {
+      w.ohneUst = true;
+      einrZeige(fehler, "Die USt-IdNr. fehlt. Sie muss in jeder E-Rechnung stehen. Haben Sie keine, einfach noch einmal auf Weiter klicken."); return;
+    }
+    var k = ev && ev.target.closest ? ev.target.closest("button") : null;
+    if (k) k.disabled = true;
+    ruf("/api/einstellungen", { name: w.name, adresse: w.adresse, kopie: S.einstellungen.kopie, server: w.server, port: w.port, sicherheit: w.sich })
+      .then(function () { return ruf("/api/erechnung", { pflicht: S.einstellungen.erechnung, ersetzen: S.einstellungen.kasse_ersetzen, ust_id: w.ust, handelsregister: w.hr }); })
+      .then(function () { einrEntwurf = null; return einrGeh(2); }, function (x) { if (k) k.disabled = false; einrZeige(fehler, x.message); });
+  }
+  return { titel: "Ihre Tankstelle", text: "So steht der Absender auf jeder Rechnungsmail.", teile: [
+    h("div", { class: "karte" }, fehler,
+      h("label", { class: "feld" }, h("span", { text: "Firmenname" }), name),
+      h("label", { class: "feld" }, h("span", { text: "E-Mail-Adresse, von der die Rechnungen kommen" }), adresse, erkannt),
+      mehr,
+      h("div", { class: "zwei" },
+        h("label", { class: "feld" }, h("span", { text: "USt-IdNr." }), feld("ei-ust", "ust", "DE123456789")),
+        h("label", { class: "feld" }, h("span", { text: "Handelsregister (freiwillig)" }), feld("ei-hr", "hr", "HRB 1234, Amtsgericht …"))))],
+    weiter: { wenn: weiter } };
 }
-$("k-senden").addEventListener("click", function () { sende(false); });
-$("k-test").addEventListener("click", function () { sende(true); });
-$("k-abbruch").addEventListener("click", function () {
-  ruf("/api/abbrechen", {}).catch(function (e) { melde("rot", e.message); });
-});
-$("k-beenden").addEventListener("click", function () {
-  if (S && S.lauf.aktiv) { melde("rot", "Gerade läuft ein Versand. Erst abwarten oder abbrechen."); return; }
-  ruf("/api/beenden", {}).then(function () {
-    if (takt) { clearInterval(takt); takt = null; }
-    document.querySelectorAll(".rahmen > section, #meldungen, header .zeile").forEach(function (e) { e.classList.add("versteckt"); });
-    $("beendet").classList.remove("versteckt");
-  }, function (e) { melde("rot", e.message); });
-});
+
+function einrPostfach() {
+  var da = S.zugang.art || ["127.0.0.1", "localhost"].indexOf(S.einstellungen.server) >= 0;
+  return { titel: "Postfach verbinden", text: "Das Programm verschickt die Rechnungen über Ihr eigenes Postfach " + S.einstellungen.adresse + ".",
+    teile: [S.zugang.art ? h("div", { class: "karte leer" }, h("div", { class: "gross-symbol gruen" }, sym("haken")), h("h2", { text: "Postfach ist verbunden" }),
+      h("p", { text: zugangText() + "." }), knopf("Anderes Passwort eingeben", "", function () { tat("/api/abmelden", {}); })) : anmeldungKarte()],
+    weiter: { wenn: function () { einrGeh(3); }, aus: !da },
+    spaeter: da ? null : { text: "Passwort lieber jedes Mal eintippen", wenn: function () { einrGeh(3); } } };
+}
+
+function einrMailtext() {
+  var ed = mailtextEditor(null, function () { einrGeh(4); });
+  return { titel: "Mailtext", text: "Diese Mail bekommt jeder Kunde mit seiner Rechnung. Rechts sehen Sie, wie sie ankommt.",
+    teile: [h("div", { class: "karte" }, ed.teil)],
+    weiter: { text: "Text passt", wenn: function () { ed.knopf.click(); } } };
+}
+
+function einrKunden() {
+  var n = S.kunden.liste.length;
+  return { titel: "Ihre Kunden", text: "Wer bekommt seine Rechnung per Mail? Am schnellsten geht es mit den Rechnungen des letzten Monats.", teile: [
+    S.kunden.probleme.length ? banner("gelb", "In der Kundenliste stimmt etwas nicht.", S.kunden.probleme.slice(0, 5)) : null,
+    S.lese_fehler ? banner("rot", S.lese_fehler) : null,
+    h("div", { class: "karte" },
+      h("h2", { text: S.ordner ? mehrzahl(S.rechnungen.length, "Rechnung gelesen", "Rechnungen gelesen") : "Rechnungen einlesen" }),
+      h("p", { class: "leise", style: "margin:2px 0 16px", text: S.ordner ? S.ordner : "Wählen Sie den Ordner mit den Rechnungs-PDFs aus der Kasse. Nummer und Name übernimmt das Programm, Sie tragen nur noch die Mail-Adresse ein." }),
+      h("div", { class: "reihe" }, knopf(S.ordner ? "Anderen Ordner wählen" : "Ordner auswählen", S.ordner ? "" : "haupt", ordnerWaehlen, "ordner"),
+        knopf("Kunde von Hand anlegen", "", function () { kundeBearbeiten(null); }, "plus")),
+      h("details", { style: "margin-top:16px" }, h("summary", { style: "cursor:pointer;color:var(--akzent);font-size:14px;font-weight:550", text: "Ich habe eine Kundenliste in Excel" }),
+        h("p", { class: "leise", style: "margin:10px 0 12px", text: "Öffnen Sie im Datenordner die Datei kunden.xlsx, kopieren Sie Kundennummer, Name und E-Mail hinein, speichern und schließen Sie Excel. Danach hier auf „Liste einlesen“ klicken." }),
+        h("div", { class: "reihe" }, knopf("Datenordner öffnen", "", function () { ruf("/api/ordner-oeffnen", { was: "daten" }).catch(function (e) { toast(e.message, true); }); }, "ordner"),
+          knopf("Liste einlesen", "", function () { tat("/api/einlesen", {}, function () { toast("Kundenliste eingelesen"); }); }, "neu")))),
+    neueKundenBanner(),
+    n ? h("div", { class: "banner blau" }, sym("haken"), h("div", null, h("strong", { text: mehrzahl(n, "Kunde", "Kunden") + " angelegt" }))) : null],
+    weiter: { wenn: function () { einrGeh(5); }, aus: !n },
+    spaeter: n ? null : { text: "Kunden später anlegen", wenn: function () { einrGeh(5); } } };
+}
+
+function einrSicherung() {
+  var zwei = S.sicherung && S.sicherung[1].ort;
+  return { titel: "Doppelte Sicherung", text: "Kunden, Verlauf und alle verschickten Rechnungen werden von selbst an zwei Orten gesichert.", teile: [
+    h("div", { class: "karte" }, h("p", { class: "leise", style: "margin:0 0 16px", text: "Wählen Sie einen zweiten Ordner aus, zum Beispiel unter Dokumente oder in OneDrive. Ein USB-Stick ist nicht nötig; er, eine andere Festplatte oder ein Netzlaufwerk gehen aber auch. Zusätzlich entsteht an beiden Orten jeden Monat eine eigene Monatssicherung, die nie gelöscht wird." }),
+      S.sicherung ? sicherungsZeilen() : null)],
+    weiter: { wenn: function () { einrGeh(6); }, aus: !zwei },
+    spaeter: zwei ? null : { text: "Später einrichten", wenn: function () { einrGeh(6); } } };
+}
+
+function einrTestmail() {
+  var lauf = S.lauf, raus = lauf.ende && lauf.test && lauf.ende !== gesehenEnde, teil;
+  var gut = raus && !lauf.fehler && lauf.ergebnisse.length > 0 && lauf.ergebnisse.every(function (x) { return x.status === "gesendet"; });
+  if (lauf.aktiv) teil = h("div", { class: "karte leer" }, h("div", { class: "gross-symbol blau" }, sym("lade", "dreht")), h("h2", { text: "Testmail wird gesendet …" }));
+  else if (gut) teil = h("div", { class: "karte leer" }, h("div", { class: "gross-symbol gruen" }, sym("haken")), h("h2", { text: "Testmail ist raus" }),
+    h("p", { text: "Schauen Sie in Ihr Postfach " + S.einstellungen.adresse + ", auch im Spam-Ordner. Sieht die Mail gut aus, sind Sie fertig." }),
+    knopf("Testmail noch einmal schicken", "", function () { gesehenEnde = lauf.ende; zeichne(); }));
+  else if (raus) teil = h("div", { class: "karte leer" }, h("div", { class: "gross-symbol gelb" }, sym("warn")), h("h2", { text: "Testmail ging nicht raus" }),
+    h("div", { class: "fehlertext", style: "max-width:520px;margin:0 auto 20px", text: lauf.fehler || (lauf.ergebnisse[0] || {}).meldung || "Unbekannter Fehler." }),
+    h("div", { class: "reihe", style: "justify-content:center" }, knopf("Noch einmal versuchen", "haupt", function () { gesehenEnde = lauf.ende; zeichne(); }, "neu"),
+      knopf("Zurück zum Postfach", "", function () { gesehenEnde = lauf.ende; einrGeh(2); })));
+  else if (!S.rechnungen.some(function (r) { return r.lesbar; })) teil = h("div", { class: "karte leer" }, h("div", { class: "kreis" }, sym("pdf")), h("h2", { text: "Eine Rechnung auswählen" }),
+    h("p", { text: S.ordner ? "In diesem Ordner liegt keine lesbare Rechnung. Bitte einen anderen Ordner wählen." : "Wählen Sie einen Ordner mit Rechnungs-PDFs aus der Kasse. Eine davon geht als Test an Sie." }),
+    knopf("Ordner auswählen", "haupt gross", ordnerWaehlen, "ordner"));
+  else teil = h("div", { class: "karte leer" }, h("div", { class: "kreis" }, sym("mail")), h("h2", { text: "Testmail an Sie selbst" }),
+    h("p", { text: "Geht nur an " + S.einstellungen.adresse + ". Ihre Kunden bekommen nichts." }),
+    S.zugang.art ? null : h("label", { class: "feld", style: "max-width:360px;margin:0 auto 16px;text-align:left" }, h("span", { text: "Passwort für " + S.einstellungen.adresse }),
+      h("input", { type: "password", class: "eingabe", id: "passwort", autocomplete: "off", onkeydown: function (e) { if (e.key === "Enter") sende(true); } })),
+    knopf("Testmail schicken", "haupt gross", function () { sende(true); }, "senden"));
+  return { titel: "Testmail", text: "Zum Schluss sehen Sie selbst, was beim Kunden ankommt.", teile: [teil],
+    weiter: { text: "Einrichtung abschließen", wenn: einrFertig, aus: !gut },
+    spaeter: gut || lauf.aktiv ? null : { text: "Ohne Testmail abschließen", wenn: einrFertig } };
+}
+
+/* ---------- Lebenszeichen ---------- */
+if (!WEB) {   // nur Desktop: der lokale Dienst beendet sich, wenn das Fenster zu ist
+  setInterval(function () { if (!beendet) ruf("/api/puls", {}).catch(function () {}); }, 15000);
+  window.addEventListener("pagehide", function () {
+    try { navigator.sendBeacon("/api/tschuess", new Blob(["{}"], { type: "text/plain" })); } catch (e) {}
+  });
+}
 
 lade();
 </script>

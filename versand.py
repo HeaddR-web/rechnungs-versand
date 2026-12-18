@@ -15,6 +15,7 @@ Drei Dinge, bewusst getrennt:
 
 Das Passwort wird nur an Sender übergeben, nie gespeichert, nie in Meldungen geschrieben.
 """
+import base64
 import csv
 import datetime
 import io
@@ -106,7 +107,8 @@ def mail_bauen(absender_name, absender_adresse, empfaenger, betreff, text, pdf_b
     msg["Subject"] = betreff
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=absender_adresse.rsplit("@", 1)[-1])
-    msg.set_content(text)
+    # quoted-printable: Umlaute gehen als reines ASCII über die Leitung (kein undeklariertes 8bit)
+    msg.set_content(text, cte="quoted-printable")
     msg.add_attachment(pdf_bytes, maintype="application", subtype="pdf", filename=pdf_name)
     return msg
 
@@ -123,21 +125,40 @@ class VerbindungsFehler(Exception):
 
 LOKAL = ("127.0.0.1", "localhost")
 
+# Viele Anbieter nehmen je Verbindung nur eine begrenzte Zahl Mails an (WEB.DE/GMX: 20, danach
+# „451 Mails per session limit exceeded“). Deshalb vorsorglich nach so vielen Mails neu verbinden.
+MAX_JE_VERBINDUNG = 10
+
 
 class Sender:
     """Eine SMTP-Verbindung. server/port/sicherheit kommen aus einstellungen.ini."""
 
-    def __init__(self, server, port, sicherheit, benutzer, passwort, zeitlimit=30):
+    def __init__(self, server, port, sicherheit, benutzer, passwort, zeitlimit=30, oauth_token=None):
+        """passwort ODER oauth_token (Zugriffs-Token für SMTP XOAUTH2)."""
         if sicherheit not in ("starttls", "ssl", "keine"):
             raise VerbindungsFehler("einstellungen.ini: sicherheit muss starttls oder ssl sein")
         if sicherheit == "keine" and server not in LOKAL:
             raise VerbindungsFehler("unverschlüsselt ist nur für Tests auf diesem PC erlaubt")
         self.server, self.port, self.sicherheit = server, int(port), sicherheit
-        self.benutzer, self._passwort, self.zeitlimit = benutzer, passwort, zeitlimit
+        self.benutzer, self._passwort, self.zeitlimit = benutzer, passwort or "", zeitlimit
+        self._oauth = oauth_token
         self._smtp = None
+        self.gebremst = False     # Anbieter hat vorübergehend abgelehnt (4xx): Lauf anhalten, später weiter
+        self._in_sitzung = 0      # über die aktuelle Verbindung angenommene Mails
+        self._vorlaeufig = False  # letzte Ablehnung war vorübergehend (4xx)
 
-    def verbinden(self):
-        self.schliessen()
+    def _anmelden_oauth(self, s):
+        roh = ("user=%s\x01auth=Bearer %s\x01\x01" % (self.benutzer, self._oauth)).encode("utf-8")
+        code, antwort = s.docmd("AUTH", "XOAUTH2 " + base64.b64encode(roh).decode("ascii"))
+        if code == 334:      # Server schickt Fehlerdetails, will eine leere Zeile als Abschluss
+            code, antwort = s.docmd("")
+        if code != 235:
+            _still(s.close)
+            raise AnmeldeFehler("Anmeldung abgelehnt (Code %s). Bitte unter Einstellungen neu anmelden." % code)
+
+    def _oeffnen(self):
+        """Verbindung aufbauen (TLS), noch ohne Anmeldung. Schließt bei Fehlern alles wieder."""
+        s = None
         try:
             if self.sicherheit == "ssl":
                 s = smtplib.SMTP_SSL(self.server, self.port, timeout=self.zeitlimit,
@@ -148,18 +169,80 @@ class Sender:
                 if self.sicherheit == "starttls":
                     s.starttls(context=ssl.create_default_context())
                     s.ehlo()
+            return s
         except (OSError, smtplib.SMTPException) as e:
-            raise VerbindungsFehler("Mailserver %s nicht erreichbar (%s)" % (self.server, type(e).__name__))
+            if s is not None:
+                _still(s.close)
+            raise VerbindungsFehler("Mailserver %s nicht erreichbar (%s). Bitte Internetverbindung prüfen; "
+                                    "sonst Server/Port unter Einstellungen kontrollieren." % (self.server, type(e).__name__))
+
+    def verbinden(self):
+        self.schliessen()
+        self._in_sitzung = 0
+        if self._oauth:
+            s = self._oeffnen()
+            try:
+                self._anmelden_oauth(s)
+            except (OSError, smtplib.SMTPException) as e:
+                _still(s.close)
+                raise VerbindungsFehler("Anmeldung nicht möglich (%s)" % type(e).__name__)
+            self._smtp = s
+            return
+        # Beim Kopieren aus Webseiten rutschen oft unsichtbare Zeichen mit (geschützte/schmale
+        # Leerzeichen, Zero-Width-Zeichen, Zeilenumbruch) – die immer entfernen. Normale Leerzeichen
+        # am Rand bleiben zuerst stehen (können zum Passwort gehören); lehnt der Server ab, wird
+        # einmal ohne sie versucht. Google-App-Passwörter bestehen nur aus 16 Buchstaben.
+        passwort = re.sub(r"^[\t\r\n ​-‏⁠﻿]+|[\t\r\n ​-‏⁠﻿]+$", "", self._passwort)
+        if self.server == "smtp.gmail.com":
+            passwort = re.sub(r"[^A-Za-z0-9]", "", passwort)
+        versuche = [passwort] + ([passwort.strip(" ")] if passwort.strip(" ") != passwort and passwort.strip(" ") else [])
+        for i, p in enumerate(versuche):
+            try:
+                self._smtp = self._anmelden(p)
+                return
+            except AnmeldeFehler:
+                if i == len(versuche) - 1:
+                    raise
+
+    def _anmelden(self, passwort):
+        s = self._oeffnen()
         try:
-            s.login(self.benutzer, self._passwort)
+            # Nur EIN Verfahren versuchen: smtplib.login probiert nach einer Ablehnung weitere,
+            # und Gmail legt dann auf – die echte Ablehnung ginge verloren.
+            # AUTH PLAIN selbst gebaut, damit Passwörter mit Umlauten (UTF-8, RFC 4616) gehen.
+            verfahren = (s.esmtp_features.get("auth") or "").upper().split()
+            if "PLAIN" in verfahren:
+                roh = ("\0%s\0%s" % (self.benutzer, passwort)).encode("utf-8")
+                code, antwort = s.docmd("AUTH", "PLAIN " + base64.b64encode(roh).decode("ascii"))
+                if code != 235:
+                    raise smtplib.SMTPAuthenticationError(code, antwort)
+            else:
+                s.login(self.benutzer, passwort)
+        except UnicodeError:
+            _still(s.close)
+            raise AnmeldeFehler("Das Passwort enthält Zeichen, die der Mailserver nicht annimmt. Bitte von Hand eintippen.")
+        except smtplib.SMTPServerDisconnected:
+            _still(s.close)
+            raise AnmeldeFehler("Anmeldung abgelehnt (Server hat die Verbindung beendet). Passwort prüfen."
+                                + (" Gmail braucht ein App-Passwort." if self.server == "smtp.gmail.com" else ""))
         except smtplib.SMTPAuthenticationError as e:
             _still(s.close)
-            raise AnmeldeFehler("Anmeldung abgelehnt (Code %s). Passwort prüfen, und ob in web.de "
-                                "unter Einstellungen, POP3/IMAP Abruf, der Zugriff erlaubt ist (schaltet sich nach langer Pause ab)." % e.smtp_code)
+            if self.server in ("smtp.web.de", "mail.gmx.net"):
+                n = "WEB.DE" if self.server == "smtp.web.de" else "GMX"
+                hilfe = ("Häufigste Ursachen bei %s: 1) Unter E-Mail → Einstellungen → „POP3/IMAP Abruf“ ist der Zugriff "
+                         "nicht erlaubt (%s schaltet ihn nach längerer Nichtnutzung wieder aus). 2) Die Zwei-Faktor-Anmeldung "
+                         "ist an – dann braucht es ein eigenes Passwort für E-Mail-Programme aus den %s-Sicherheitseinstellungen."
+                         % (n, n, n))
+            elif self.server == "smtp.gmail.com":
+                hilfe = ("Gmail nimmt nur ein App-Passwort (16 Zeichen, myaccount.google.com/apppasswords), "
+                         "nicht das normale Google-Passwort. Und: Absender-Adresse muss genau das Google-Konto sein.")
+            else:
+                hilfe = "Manche Anbieter verlangen ein eigenes App-Passwort."
+            raise AnmeldeFehler("Anmeldung abgelehnt (Code %s). Passwort prüfen. %s" % (e.smtp_code, hilfe))
         except (OSError, smtplib.SMTPException) as e:
             _still(s.close)
             raise VerbindungsFehler("Anmeldung nicht möglich (%s)" % type(e).__name__)
-        self._smtp = s
+        return s
 
     def senden(self, msg, absender_adresse, alle_empfaenger, kunden_empfaenger=None):
         """-> (status, meldung). Wirft nie.
@@ -169,14 +252,63 @@ class Sender:
         """
         if self._smtp is None:
             return "fehlgeschlagen", "keine Verbindung zum Mailserver"
+        if self._in_sitzung >= MAX_JE_VERBINDUNG:
+            # Vorsorglich neu verbinden, bevor der Anbieter die Grenze je Verbindung zieht.
+            fehler = self._neu_verbinden()
+            if fehler:
+                return "fehlgeschlagen", "Neue Verbindung zum Mailserver nicht möglich: %s" % fehler
+        status, meldung = self._einmal(msg, absender_adresse, alle_empfaenger, kunden_empfaenger)
+        if self._vorlaeufig and self._in_sitzung > 0:
+            # Vorübergehend abgelehnt, obwohl diese Verbindung schon Mails angenommen hat: fast immer die
+            # Grenze je Verbindung (WEB.DE: „Mails per session limit exceeded“). Der Server hat diese Mail
+            # NICHT angenommen (4xx), also gefahrlos einmal über eine frische Verbindung wiederholen.
+            if self._neu_verbinden():
+                return status, meldung      # Verbindung ist zu; der Lauf meldet den Grund beim nächsten Verbinden
+            status, meldung = self._einmal(msg, absender_adresse, alle_empfaenger, kunden_empfaenger)
+        if self._vorlaeufig:
+            self.gebremst = True            # auch die frische Verbindung lehnt ab: der Anbieter bremst wirklich
+        return status, meldung
+
+    def _neu_verbinden(self):
+        """-> Fehlertext oder None."""
+        try:
+            self.verbinden()
+            return None
+        except (AnmeldeFehler, VerbindungsFehler) as e:
+            self._smtp = None
+            return str(e)
+
+    def _einmal(self, msg, absender_adresse, alle_empfaenger, kunden_empfaenger):
+        self._vorlaeufig = False
+        status, meldung = self._senden(msg, absender_adresse, alle_empfaenger, kunden_empfaenger)
+        # Hat der Server die Verbindung von sich aus beendet (z. B. 421), merken – sonst hielte die
+        # nächste Mail die tote Verbindung für lebendig und würde fälschlich als "unklar" gesperrt.
+        if self._smtp is not None and getattr(self._smtp, "sock", None) is None:
+            self._smtp = None
+        if status == "gesendet" or (status == "unklar" and self._smtp is not None):
+            self._in_sitzung += 1
+        return status, meldung
+
+    def _senden(self, msg, absender_adresse, alle_empfaenger, kunden_empfaenger):
         try:
             abgelehnt = self._smtp.send_message(msg, from_addr=absender_adresse, to_addrs=list(alle_empfaenger))
         except smtplib.SMTPRecipientsRefused as e:
+            codes = [c for c, _ in e.recipients.values()] if isinstance(e.recipients, dict) else []
+            if codes and all(400 <= c < 500 for c in codes):
+                self._vorlaeufig = True
+                return "fehlgeschlagen", "Mailanbieter lehnt vorübergehend ab (Code %s): %s" % (codes[0], _serverText(e.recipients))
             return "fehlgeschlagen", "alle Empfänger abgelehnt: " + _kurz(", ".join(sorted(e.recipients)))
         except smtplib.SMTPSenderRefused as e:
-            return "fehlgeschlagen", "Absender abgelehnt (Code %s)" % e.smtp_code
+            if 400 <= e.smtp_code < 500:
+                self._vorlaeufig = True
+                return "fehlgeschlagen", "Mailanbieter lehnt vorübergehend ab (Code %s): %s" % (e.smtp_code, _antwort(e.smtp_error))
+            return "fehlgeschlagen", ("Absender abgelehnt (Code %s): %s. Die Absender-Adresse muss genau die Adresse "
+                                      "des Postfachs sein." % (e.smtp_code, _antwort(e.smtp_error)))
         except smtplib.SMTPDataError as e:
-            return "fehlgeschlagen", "Server hat die Mail abgelehnt (Code %s)" % e.smtp_code
+            if 400 <= e.smtp_code < 500:
+                self._vorlaeufig = True
+                return "fehlgeschlagen", "Mailanbieter lehnt vorübergehend ab (Code %s): %s" % (e.smtp_code, _antwort(e.smtp_error))
+            return "fehlgeschlagen", "Server hat die Mail abgelehnt (Code %s): %s" % (e.smtp_code, _antwort(e.smtp_error))
         except (smtplib.SMTPServerDisconnected, socket.timeout, ssl.SSLError, OSError) as e:
             self._smtp = None
             return "unklar", "Verbindung beim Senden abgebrochen (%s)" % type(e).__name__
@@ -190,7 +322,7 @@ class Sender:
                 return "fehlgeschlagen", "Adresse des Kunden abgelehnt: " + liste
             if any(k in abgelehnt for k in kunden):
                 return "unklar", "nur ein Teil angenommen, abgelehnt: " + liste
-            return "gesendet", "beim Kunden angekommen, nur die Kopie wurde abgelehnt: " + liste
+            return "gesendet", "vom Mailserver angenommen, nur die Kopie wurde abgelehnt: " + liste
         return "gesendet", ""
 
     def verbunden(self):
@@ -210,8 +342,84 @@ def _still(f):
         pass
 
 
+class GmailSender:
+    """Versand über die Gmail-Schnittstelle (users.messages.send) mit Berechtigung gmail.send.
+    Gleiche Methoden wie Sender. Gesendete Mails landen bei Gmail automatisch unter „Gesendet“."""
+
+    API = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+
+    def __init__(self, konto, token, zeitlimit=60, api=None):
+        self.benutzer, self._token, self.zeitlimit = konto, token, zeitlimit
+        self.api = api or self.API
+        self.gebremst = False
+        self.server = "gmail-api"
+
+    def verbinden(self):
+        if not self._token:
+            raise AnmeldeFehler("Keine Google-Anmeldung. Bitte unter Einstellungen neu anmelden.")
+
+    def verbunden(self):
+        return True
+
+    def schliessen(self):
+        return None
+
+    def senden(self, msg, absender_adresse, alle_empfaenger, kunden_empfaenger=None):
+        import json
+        import urllib.error
+        import urllib.request
+        sichtbar = {a.strip().lower() for a in (msg.get("To") or "").split(",")}
+        verdeckt = [a for a in alle_empfaenger if a.lower() not in sichtbar]
+        m = msg
+        if verdeckt:
+            import copy
+            m = copy.deepcopy(msg)
+            m["Bcc"] = ", ".join(verdeckt)
+        roh = base64.urlsafe_b64encode(m.as_bytes()).decode("ascii")
+        anfrage = urllib.request.Request(self.api, data=json.dumps({"raw": roh}).encode("ascii"), method="POST",
+                                         headers={"Authorization": "Bearer " + self._token, "Content-Type": "application/json"})
+        try:
+            with urllib.request.urlopen(anfrage, timeout=self.zeitlimit) as r:
+                r.read(64 * 1024)
+            return "gesendet", ""
+        except urllib.error.HTTPError as e:
+            try:
+                grund = json.loads(e.read(64 * 1024).decode("utf-8")).get("error", {}).get("message", "")
+            except Exception:
+                grund = ""
+            grund = _antwort(grund or str(e.code))
+            if e.code in (401, 403):
+                self.gebremst = True
+                return "fehlgeschlagen", "Google lehnt den Zugang ab (%s): %s. Bitte unter Einstellungen neu anmelden." % (e.code, grund)
+            if e.code == 429:
+                self.gebremst = True
+                return "fehlgeschlagen", "Google bremst gerade (zu viele Mails): %s" % grund
+            if e.code >= 500:
+                return "unklar", "Google-Fehler %s beim Senden: %s" % (e.code, grund)
+            return "fehlgeschlagen", "Google hat die Mail abgelehnt (%s): %s" % (e.code, grund)
+        except urllib.error.URLError as e:
+            if isinstance(getattr(e, "reason", None), ConnectionRefusedError):
+                return "fehlgeschlagen", "Google nicht erreichbar. Internetverbindung prüfen."
+            return "unklar", "Verbindung beim Senden abgebrochen (%s)" % type(getattr(e, "reason", e)).__name__
+        except (socket.timeout, OSError) as e:
+            return "unklar", "Verbindung beim Senden abgebrochen (%s)" % type(e).__name__
+
+
 def _kurz(text, n=200):
     return text if len(text) <= n else text[:n] + " ..."
+
+
+def _antwort(roh):
+    """Server-Antwort lesbar und harmlos machen (kein Steuerzeichen, gekürzt)."""
+    t = roh.decode("utf-8", "replace") if isinstance(roh, bytes) else str(roh or "")
+    return _kurz(re.sub(r"[\x00-\x1f\x7f]+", " ", t).strip(), 160) or "ohne Begründung"
+
+
+def _serverText(empfaenger):
+    try:
+        return _antwort(next(iter(empfaenger.values()))[1])
+    except Exception:
+        return "ohne Begründung"
 
 
 # ---------- Protokoll ----------

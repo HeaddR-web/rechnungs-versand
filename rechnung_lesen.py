@@ -4,7 +4,7 @@
 Gelesen wird über die Position auf der Seite, nicht über die Reihenfolge im Text:
 Der Wert eines Feldes ist das, was in derselben Zeile rechts neben seiner Beschriftung
 steht ("F I R M E N N U M M E R" -> Kundennummer, "Rechnungsnummer:", "Datum:",
-"Z U  Z A H L E N D E R  B E T R A G"). Vermessen am Muster 009001_000201_Muster.pdf.
+"Z U  Z A H L E N D E R  B E T R A G"). Vermessen an einer Muster-Kassenrechnung.
 
 Grundsatz: lieber anhalten als raten. Alles, was nicht eindeutig ist, kommt als Eintrag
 in "fehler" zurück, und eine Rechnung mit Fehler wird vom Dienst nie verschickt.
@@ -31,21 +31,43 @@ if _LIB not in sys.path:
 
 MAX_BYTES = 20 * 1024 * 1024      # eine Rechnung der Kasse hat rund 150 KB
 MAX_SEITEN = 300
+MAX_STUECKE_SEITE = 5000          # Textstücke je Seite (echte Kassenseite: ~600)
+MAX_STUECKE_DATEI = 60000         # Schutz vor präparierten PDFs, die das Programm lahmlegen sollen
+MAX_XML = 3 * 1024 * 1024
 ZEILEN_TOLERANZ = 4               # Punkte; gemessen: Beschriftung und Wert liegen 0 bis 2 auseinander
 SPALTE_EMPFAENGER_BIS = 300       # Punkte von links; rechts davon beginnt der Nummernblock (330)
 
 DATEINAME = re.compile(r"^(\d{1,9})_(\d{1,9})(?:[_ .-].*)?\.pdf$", re.IGNORECASE)
-FOLGESEITE = re.compile(r"R\.-Nr:\s*(\d{1,9})\s+vom\s+(\d{2}\.\d{2}\.\d{4})\s+Firma:\s*(\d{1,9})\b")
-ZEITRAUM = re.compile(r"\bvon\s+(\d{2}\.\d{2}\.\d{4})\s+bis\s+(\d{2}\.\d{2}\.\d{4})\b")
+FOLGESEITE = re.compile(r"R\.\s*-?\s*Nr\.?\s*:\s*(\d{1,9})\s+vom\s+(\d{2}\.\d{2}\.\d{4})\s+Firma\s*:\s*(\d{1,9})\b")
+# "von 14.09.2026 bis 30.09.2026" (ältere Kasse) oder "vom 03.11.2026 bis 25.11.2026" (neuere Kasse)
+ZEITRAUM = re.compile(r"\bvo[nm]\s+(\d{2}\.\d{2}\.\d{4})\s+bis\s+(\d{2}\.\d{2}\.\d{4})\b")
+# Rechnungen mit Einzel-Lastschrift haben statt "ZU ZAHLENDER BETRAG" diesen Satz:
+# "Den Rechnungsbetrag 129,60 werden wir am 05.10.2026 von Ihrem Konto" (ältere Kasse)
+# "Den Rechnungsbetrag 129,60 EUR werden wir am 05.10.2026 von ihrem Konto" (neuere Kasse)
+ABBUCHUNG = re.compile(r"Den Rechnungsbetrag\s+(-?\d{1,3}(?:\.\d{3})*,\d{2}|-?\d+,\d{2})\s*(?:EUR|€)?\s+werden wir am\s+"
+                       r"(\d{2}\.\d{2}\.\d{4})\s+von [Ii]hrem Konto")
+MANDAT = re.compile(r"Mandats-ID\s+([A-Za-z0-9+?/:().,'-]{1,35})\s+vom\s+(\d{2}\.\d{2}\.\d{4})")
+KONTO_KUNDE = re.compile(r"IBAN:\s*([A-Z]{2}\d{2}[A-Z0-9]{10,30})\s+BIC:\s*([A-Z0-9]{8,11})\s+abbuchen")
 BETRAG = re.compile(r"^-?\d{1,3}(?:\.\d{3})*,\d{2}$|^-?\d+,\d{2}$")
 NUR_ZIFFERN = re.compile(r"^\d{1,9}$")
 DATUM = re.compile(r"^\d{2}\.\d{2}\.\d{4}$")
 
-M_KUNDE = "FIRMENNUMMER"
-M_RECHNUNG = "RECHNUNGSNUMMER:"
-M_DATUM = "DATUM:"
-M_ZAHLBETRAG = "ZUZAHLENDERBETRAG"
-M_RECHNUNGSBETRAG = "RECHNUNGSBETRAG"
+# Beschriftungen, verglichen ohne Leerzeichen und in Großbuchstaben (siehe _kompakt). Je Feld eine Menge, weil
+# verschiedene Ausgaben derselben Kasse sie leicht anders drucken: "Datum:" / "Rechnungsdatum :",
+# "R E C H N U N G S B E T R A G" mit oder ohne Doppelpunkt. Der Doppelpunkt ist nur dort Pflicht, wo das Wort
+# auch anderswo allein steht (z. B. "Datum" als Spaltenkopf im Lieferschein). Gelesen wird ohnehin nur ein Wert,
+# der zum Feld passt (Ziffern, Datum, Betrag); alles andere wird zum Fehler und hält die Rechnung an.
+M_KUNDE = frozenset({"FIRMENNUMMER", "FIRMENNUMMER:"})
+M_RECHNUNG = frozenset({"RECHNUNGSNUMMER:", "RECHNUNGS-NR.:", "RECHNUNGS-NR:", "RECHNUNGSNR.:", "RECHNUNGSNR:"})
+M_DATUM = frozenset({"DATUM:", "RECHNUNGSDATUM:"})
+M_ZAHLBETRAG = frozenset({"ZUZAHLENDERBETRAG", "ZUZAHLENDERBETRAG:"})
+M_RECHNUNGSBETRAG = frozenset({"RECHNUNGSBETRAG", "RECHNUNGSBETRAG:"})
+ANREDEN = {"FIRMA", "HERRN", "HERR", "FRAU", "EHELEUTE", "FAMILIE"}   # Zeile über dem Namen im Anschriftfeld
+
+
+class _Stueck(tuple):
+    """(y, x, text) wie bisher, dazu die Schriftgröße (0 = unbekannt). Entpacken mit y, x, t = s geht weiter."""
+    groesse = 0.0
 
 
 def _kompakt(text):
@@ -53,7 +75,7 @@ def _kompakt(text):
 
 
 def nummer(text):
-    """'000201' -> '201'. Kunden- und Rechnungsnummern werden ohne führende Nullen verglichen."""
+    """'000042' -> '42'. Kunden- und Rechnungsnummern werden ohne führende Nullen verglichen."""
     return str(int(text))
 
 
@@ -114,19 +136,27 @@ def _seiten_stuecke(roh):
             raise ValueError("PDF hat keine Seiten")
         if anzahl > MAX_SEITEN:
             raise ValueError("PDF hat mehr als %d Seiten" % MAX_SEITEN)
-        seiten = []
+        seiten, gesamt = [], 0
         for seite in leser.pages:
             stuecke = []
 
             def besucher(text, cm, tm, font_dict, font_size, _s=stuecke):
                 t = (text or "").strip()
-                if t:
+                if t and len(_s) <= MAX_STUECKE_SEITE:
                     try:
-                        _s.append((float(tm[5]), float(tm[4]), t))
+                        s = _Stueck((float(tm[5]), float(tm[4]), t[:500]))
+                    except (TypeError, ValueError, IndexError):
+                        return
+                    try:
+                        s.groesse = round(abs(float(font_size) * float(tm[3] or 1)), 1)
                     except (TypeError, ValueError, IndexError):
                         pass
+                    _s.append(s)
 
             seite.extract_text(visitor_text=besucher)
+            gesamt += len(stuecke)
+            if len(stuecke) > MAX_STUECKE_SEITE or gesamt > MAX_STUECKE_DATEI:
+                raise ValueError("PDF enthält ungewöhnlich viel Text (keine normale Rechnung)")
             seiten.append(stuecke)
         return seiten
     except ValueError:
@@ -148,11 +178,11 @@ def _zeilen(stuecke):
     return zeilen
 
 
-def _werte_neben(stuecke, marke):
-    """Alle Werte, die in derselben Zeile rechts neben der Beschriftung 'marke' stehen."""
+def _werte_neben(stuecke, marken):
+    """Alle Werte, die in derselben Zeile rechts neben einer der Beschriftungen 'marken' stehen."""
     werte = []
     for y, x, t in stuecke:
-        if _kompakt(t) != marke:
+        if _kompakt(t) not in marken:
             continue
         rechts = sorted((x2, t2) for y2, x2, t2 in stuecke
                         if abs(y2 - y) <= ZEILEN_TOLERANZ and x2 > x)
@@ -161,15 +191,33 @@ def _werte_neben(stuecke, marke):
 
 
 def _empfaenger(stuecke):
-    """Adressblock links neben dem Nummernblock (zwischen Kundennummer- und Rechnungsnummer-Zeile)."""
-    y_k = [y for y, x, t in stuecke if _kompakt(t) == M_KUNDE]
-    y_r = [y for y, x, t in stuecke if _kompakt(t) == M_RECHNUNG]
+    """Anschriftfeld links neben dem Nummernblock.
+
+    Unten endet es auf Höhe des Nummernblocks (Kunden- bzw. Rechnungsnummer). Oben endet es an der klein gedruckten
+    Absenderzeile des Fensterumschlags: Die gehört der Station selbst und darf nie als Empfänger gelten, sonst
+    passte z. B. ein Kunde namens "Muster" zu jeder Rechnung der Station Muster. Ältere Kasse: Anschrift beginnt auf
+    Höhe der Rechnungsnummer. Neuere Kasse: Sie beginnt höher ("Firma", Name, Straße), auf Höhe der Nummern steht
+    nur noch der Ort. Deshalb geht es nur dann nach oben weiter, wenn dort höchstens eine Zeile steht; bei der
+    älteren Kasse bleibt alles wie bisher. Ohne bekannte Schriftgrößen geht es nie nach oben weiter."""
+    y_k = [y for y, x, t in stuecke if _kompakt(t) in M_KUNDE]
+    y_r = [y for y, x, t in stuecke if _kompakt(t) in M_RECHNUNG]
     if len(y_k) != 1 or len(y_r) != 1:
         return []
     unten, oben = min(y_k[0], y_r[0]), max(y_k[0], y_r[0])
-    block = [s for s in stuecke
-             if s[1] < SPALTE_EMPFAENGER_BIS
-             and unten - ZEILEN_TOLERANZ <= s[0] <= oben + ZEILEN_TOLERANZ]
+    links = [s for s in stuecke if s[1] < SPALTE_EMPFAENGER_BIS and s[0] >= unten - ZEILEN_TOLERANZ]
+    block = [s for s in links if s[0] <= oben + ZEILEN_TOLERANZ]
+    groessen = [getattr(s, "groesse", 0) for s in block]
+    if block and all(groessen) and len(_zeilen(block)) < 2:
+        schrift = max(groessen)
+        # nach oben weiter, solange die Zeilen dicht folgen und in Anschrift-Größe gedruckt sind
+        darueber = sorted((s for s in links if s[0] > oben + ZEILEN_TOLERANZ), key=lambda s: s[0])
+        grenze = max(s[0] for s in block)
+        for y, teile in sorted(((z[0], z[1]) for z in _zeilen(darueber)), key=lambda z: z[0]):
+            zeile = [s for s in darueber if abs(s[0] - y) <= ZEILEN_TOLERANZ]
+            if y - grenze > 30 or y > oben + 80 or any(getattr(s, "groesse", 0) < schrift - 1 for s in zeile):
+                break
+            block += zeile
+            grenze = y
     return [" ".join(t for _, t in z[1]) for z in _zeilen(block)]
 
 
@@ -181,7 +229,7 @@ def lies_seiten(seiten, dateiname):
     """
     fehler, hinweise = [], []
     kunden, rechnungen, daten = set(), set(), set()
-    zahlbetraege, rechnungsbetraege, zeitraeume = [], [], []
+    zahlbetraege, rechnungsbetraege, zeitraeume, abbuchungen = [], [], [], []
     empfaenger = []
     anzeige = {}                   # Rechnungsnummer so, wie sie gedruckt ist (mit Nullen)
     kopfseiten = 0
@@ -231,6 +279,9 @@ def lies_seiten(seiten, dateiname):
             m = ZEITRAUM.search(zeile)
             if m:
                 zeitraeume.append((m.group(1), m.group(2)))
+            m = ABBUCHUNG.search(zeile)
+            if m:
+                abbuchungen.append((m.group(1), m.group(2)))
         if not zugeordnet and any(seiten):
             # Eine Seite ohne Kopf und ohne Folgeseiten-Zeile kann zu einem anderen Kunden
             # gehören (angehängter Scan). Dann geht die ganze Datei nicht raus.
@@ -259,6 +310,11 @@ def lies_seiten(seiten, dateiname):
     datum = sorted(daten)[0] if len(daten) == 1 else ""
 
     betrag = ""
+    abbuchung = {}
+    if len(abbuchungen) > 1:
+        fehler.append("mehrere Abbuchungs-Sätze in einer Datei (mehrere Rechnungen?)")
+    elif abbuchungen:
+        abbuchung = {"betrag": abbuchungen[0][0], "datum": abbuchungen[0][1]}
     if len(zahlbetraege) == 1 and betrag_zahl(zahlbetraege[0][1]) is not None:
         betrag = zahlbetraege[0][1]
         if betrag_zahl(betrag) < 0:
@@ -266,8 +322,22 @@ def lies_seiten(seiten, dateiname):
         gleich = [w for _, w in rechnungsbetraege if betrag_zahl(w) is not None]
         if len(gleich) == 1 and betrag_zahl(gleich[0]) != betrag_zahl(betrag):
             hinweise.append("Rechnungsbetrag %s und Zahlbetrag %s weichen ab" % (gleich[0], betrag))
+        if abbuchung and betrag_zahl(abbuchung["betrag"]) != betrag_zahl(betrag):
+            fehler.append("Abbuchungsbetrag %s ≠ Zahlbetrag %s" % (abbuchung["betrag"], betrag))
     elif not zahlbetraege:
-        if kopfseiten:
+        # Einzel-Lastschrift: keine Zeile "ZU ZAHLENDER BETRAG". Dann gilt der Rechnungsbetrag – aber
+        # nur, wenn der Abbuchungs-Satz genau denselben Betrag nennt (zwei unabhängige Stellen).
+        gleich = [w for _, w in rechnungsbetraege if betrag_zahl(w) is not None]
+        if len(gleich) == 1 and len(rechnungsbetraege) == 1 and abbuchung:
+            if betrag_zahl(gleich[0]) == betrag_zahl(abbuchung["betrag"]):
+                betrag = gleich[0]
+                if betrag_zahl(betrag) < 0:
+                    hinweise.append("Zahlbetrag ist negativ (Gutschrift?)")
+            else:
+                fehler.append("Rechnungsbetrag %s und Abbuchungsbetrag %s weichen ab" % (gleich[0], abbuchung["betrag"]))
+        elif len(rechnungsbetraege) > 1:
+            fehler.append("mehrere Rechnungsbeträge in einer Datei (mehrere Rechnungen?)")
+        elif kopfseiten:
             fehler.append("Zahlbetrag nicht gefunden (Rechnungsseite fehlt?)")
     elif len(zahlbetraege) > 1:
         fehler.append("mehrere Zahlbeträge in einer Datei (mehrere Rechnungen?)")
@@ -299,7 +369,337 @@ def lies_seiten(seiten, dateiname):
         "kundennummer": kunde, "datum": datum,
         "von": von, "bis": bis, "betrag": betrag,
         "empfaenger": empfaenger, "seiten": len(seiten),
+        "abbuchung": abbuchung,
         "fehler": fehler, "hinweise": hinweise,
+    }
+
+
+# ---------- Details für die E-Rechnung (Kassen-Format) ----------
+# Liest alles, was eine E-Rechnung (EN 16931) braucht: jede Lieferschein-Position, die
+# Steueraufteilung der Rechnungsseite, Verkäufer- und Zahlungsangaben aus der Fußzeile.
+# Nichts wird geschätzt: Passt eine Summe nicht auf den Cent, ist die E-Rechnung nicht möglich.
+
+P_ZEILE_BELEG = re.compile(r"^\d{6}$")
+P_TAG = re.compile(r"^(\d{2})\.(\d{2})\.$")
+P_PREIS = re.compile(r"^-?\d{1,6},\d{3}$")
+P_MENGE = re.compile(r"^-?\d{1,7}(?:,\d{1,3})?$")
+P_LEGENDE = re.compile(r"\b([A-F])=\s*(\d{1,2},\d{2})%")
+P_MWST = re.compile(r"^MwSt\.?\s+([A-F])\s+(\d{1,2},\d{2})\s*%$", re.I)        # "MwSt A 19,00%" / "MwSt. A 19,00%"
+# Steuernummer der Station. Ältere Kasse: "Steuer-Nr. Station: 111/222/33333    Steuernummer der Ölgesellschaft: …".
+# Neuere Kasse: "StNr. > : 111 222 33333" (">" = Station, wie bei den Shop-Positionen) und "StNr. # : UID:DE…"
+# ("#" = Ölgesellschaft, wie bei den Kraftstoff-Positionen). Die Nummer mit "#" gehört NIE der Station.
+P_STNR_STATION = re.compile(r"^(?:Steuer-?\s*Nr\.?\s*Station\s*:|St\.?\s*-?\s*Nr\.?\s*>\s*:)\s*(.+)$", re.I)
+P_PLZ = re.compile(r"^(\d{5})\s+(.+)$")
+KATEGORIEN_ERLAUBT = {"GESAMTSUMMESHOP", "SONSTIGES", "BARANTEIL", "GESAMTSUMMEZUBEHÖR/TEILE"}
+KRAFTSTOFF = re.compile(r"kraftstoff|diesel|super\b|super\s*plus|benzin|e10\b|e5\b|lpg|autogas|adblue|schmierstoff|motor[öo]l", re.I)
+
+
+def _dez(text):
+    return Decimal(text.replace(".", "").replace(",", "."))
+
+
+def _zeilentexte(stuecke):
+    return [(z[0], [(x, t) for x, t in z[1]]) for z in _zeilen(stuecke)]
+
+
+def lies_kasse_details(seiten, kopf):
+    """seiten: Stücke je Seite; kopf: Ergebnis von lies_seiten. -> (details, fehler)."""
+    fehler = []
+    positionen, raten = [], {}
+    kategorien, mwst, rechnungsseite, rechnungsstuecke = [], {}, None, []
+    for nr, stuecke in enumerate(seiten, 1):
+        zeilen = _zeilentexte(stuecke)
+        for _, teile in zeilen:
+            for m in P_LEGENDE.finditer(" ".join(t for _, t in teile)):
+                raten[m.group(1)] = _dez(m.group(2))
+        if any(_kompakt(t).startswith("RECHNUNG-") for _, _, t in stuecke) and \
+                any(_kompakt(t) in M_ZAHLBETRAG | M_RECHNUNGSBETRAG for _, _, t in stuecke):
+            rechnungsseite, rechnungsstuecke = zeilen, stuecke
+            continue
+        kopfzeile = next((teile for _, teile in zeilen if any(t == "Bezeichnung" for _, t in teile)
+                          and any(t == "Preis" for _, t in teile)), None)
+        if not kopfzeile:
+            continue
+        x_bez = next(x for x, t in kopfzeile if t == "Bezeichnung")
+        for _, teile in zeilen:
+            texte = [t for _, t in teile]
+            if not texte or not P_ZEILE_BELEG.match(texte[0]):
+                continue
+            try:
+                i_preis = next(i for i, (x, t) in enumerate(teile) if P_PREIS.match(t))
+                i_m = next(i for i, (x, t) in enumerate(teile) if i > i_preis and re.match(r"^[A-F]$", t))
+                betrag = teile[i_m - 1][1]
+                menge = [t for x, t in teile[i_preis + 1:i_m - 1]]
+                tag = next(t for x, t in teile if P_TAG.match(t))
+                bez = " ".join(t for x, t in teile[:i_preis] if x >= x_bez - 3)
+                vor = [t for x, t in teile[:i_preis] if x < x_bez - 3]
+                artnr = vor[-1] if vor and re.match(r"^\d{1,14}$", vor[-1]) else ""
+                if len(menge) != 1 or not P_MENGE.match(menge[0]) or betrag_zahl(betrag) is None or not bez:
+                    raise StopIteration
+            except StopIteration:
+                fehler.append("Seite %d: Position nicht lesbar (%s)" % (nr, " ".join(texte)[:60]))
+                continue
+            positionen.append({
+                "beleg": texte[0], "tag": tag, "artnr": artnr, "bezeichnung": bez,
+                "preis": _dez(teile[i_preis][1]), "menge": _dez(menge[0]), "betrag": betrag_zahl(betrag),
+                "typ": teile[i_m][1], "seite": nr,
+            })
+
+    if rechnungsseite is None:
+        return None, ["Rechnungsseite mit Steueraufteilung nicht gefunden"]
+    verkaeufer = {"name": "", "strasse": "", "plz": "", "ort": "", "steuernummer": "", "ust_id": "",
+                  "iban": "", "bic": "", "glaeubiger_id": "", "email": "", "lastschrift": False, "zahlungstext": "",
+                  "mandat": "", "kunde_iban": ""}
+    oben = max(y for y, _ in rechnungsseite)
+    for y, teile in rechnungsseite:
+        if y == oben:
+            verkaeufer["name"] = " ".join(t for _, t in teile)
+    im_block, block_ende = False, False
+    zahl_text = []
+    fuss_links = []
+    for i, (y, teile) in enumerate(rechnungsseite):
+        text = " ".join(t for _, t in teile)
+        k = _kompakt(text)
+        if k == "BETRAGEUR":
+            im_block = True
+            continue
+        if im_block and not block_ende:
+            label = _kompakt(teile[0][1])
+            if label.startswith("GESAMTSUMMEWAREN"):
+                block_ende = True
+            elif betrag_zahl(teile[-1][1]) is not None:
+                kategorien.append((teile[0][1], betrag_zahl(teile[-1][1])))
+        if len(teile) >= 3:
+            m = P_MWST.match(teile[1][1].strip())
+            w = betrag_zahl(teile[-1][1])
+            if m and w is not None:
+                art = _kompakt(teile[0][1])
+                feld = {"GESAMTSUMMEVERKAUFOHNE": "netto", "GESAMTSUMME": "steuer",
+                        "GESAMTSUMMEVERKAUFINCL.": "brutto"}.get(art)
+                if feld:
+                    mwst.setdefault(m.group(1), {"satz": _dez(m.group(2))})[feld] = w
+        if "SEPA-LASTSCHRIFT" in k or ABBUCHUNG.search(text):
+            verkaeufer["lastschrift"] = True
+        # Einzel-Lastschrift: Mandat und Konto des Kunden stehen ausdrücklich auf der Rechnung
+        m = MANDAT.search(text)
+        if m:
+            if verkaeufer["mandat"] and verkaeufer["mandat"] != m.group(1):
+                fehler.append("zwei verschiedene Mandats-IDs auf der Rechnungsseite")
+            verkaeufer["mandat"] = m.group(1)
+        m = KONTO_KUNDE.search(text)
+        if m:
+            verkaeufer["kunde_iban"] = m.group(1)
+        if ("SEPA" in k or "MANDATSREFERENZ" in k or "MANDATS-ID" in k or "ZAHLBAR" in k or "ÜBERWEIS" in k
+                or "ABBUCHEN" in k or ABBUCHUNG.search(text)):
+            zahl_text.append(text.strip())
+        for x, t in teile:
+            tt = t.strip()
+            mu = P_STNR_STATION.match(tt)
+            if mu:
+                nr_ = re.split(r"\s{2,}|Steuernummer der", mu.group(1))[0].strip()
+                if re.match(r"^\d[\d /]{6,18}\d$", nr_):
+                    verkaeufer["steuernummer"] = nr_
+            mu = re.search(r"UCI\s*-\s*Nr\.:\s*(DE\d{2}ZZZ\d{11})", tt)
+            if mu:
+                verkaeufer["glaeubiger_id"] = mu.group(1)
+            if re.match(r"^[\w.+-]+@[\w-]+\.[\w.]+$", tt):
+                verkaeufer["email"] = tt
+            mu = re.search(r"USt-?Id(?:Nr)?\.?:?\s*(DE\d{9})", tt)
+            if mu:
+                verkaeufer["ust_id"] = mu.group(1)
+            if x < 160 and y < 120:
+                fuss_links.append((y, tt))
+    for _, t in sorted(fuss_links, reverse=True):
+        m = P_PLZ.match(t)
+        if m and not verkaeufer["plz"]:
+            verkaeufer["plz"], verkaeufer["ort"] = m.group(1), m.group(2)
+        elif re.search(r"\d", t) and not verkaeufer["strasse"] and not re.match(r"^St(?:euer|\.?\s*-?\s*Nr)", t):
+            verkaeufer["strasse"] = t
+    verkaeufer["zahlungstext"] = " ".join(zahl_text)[:500]
+
+    def wert_unter(marke):
+        """Wert direkt unter einer Beschriftung (gleiche Spalte, nächste Zeile darunter)."""
+        for y, x, t in rechnungsstuecke:
+            if _kompakt(t) == marke:
+                drunter = sorted((y - y2, t2.strip()) for y2, x2, t2 in rechnungsstuecke
+                                 if abs(x2 - x) <= 6 and 0 < y - y2 <= 20)
+                if drunter:
+                    return drunter[0][1]
+        return ""
+    def wert_daneben(marke):
+        """Neuere Kasse: Beschriftung und Wert in einem Stück ("IBAN: DE89…"), nur in der Fußzeile. Die Zeile mit
+        dem Konto des Kunden ("IBAN: … BIC: … abbuchen.") passt nicht, weil dort mehr steht."""
+        werte = {m.group(1) for y, x, t in rechnungsstuecke if y < 130
+                 for m in [re.match(r"^" + marke + r"\s*([A-Z0-9 ]{8,40})$", t.strip())] if m}
+        return werte.pop() if len(werte) == 1 else ""
+    iban = re.sub(r"\s", "", wert_unter("IBAN:") or wert_daneben("IBAN:"))
+    bic = re.sub(r"\s", "", wert_unter("BIC:") or wert_daneben("BIC:"))
+    if re.match(r"^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$", iban):
+        verkaeufer["iban"] = iban
+    if re.match(r"^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$", bic):
+        verkaeufer["bic"] = bic
+
+    kaeufer = {"name": "", "strasse": "", "plz": "", "ort": ""}
+    zeilen_k = list(kopf.get("empfaenger") or [])
+    i_plz = max((i for i, z in enumerate(zeilen_k) if P_PLZ.match(z)), default=None)
+    if i_plz is not None:
+        kaeufer["plz"], kaeufer["ort"] = P_PLZ.match(zeilen_k[i_plz]).groups()
+        namen = zeilen_k[:i_plz]
+        if len(namen) > 1 and _kompakt(namen[0]) in ANREDEN:     # "Firma" / "Herrn" über dem Namen
+            namen.pop(0)
+        if namen and re.search(r"\d", namen[-1]):
+            kaeufer["strasse"] = namen.pop()
+        kaeufer["name"] = " ".join(namen)
+
+    # Prüfungen
+    for label, _ in kategorien:
+        if _kompakt(label) not in KATEGORIEN_ERLAUBT:
+            if KRAFTSTOFF.search(label):
+                fehler.append("enthält Kraftstoff („%s“): der wird im Namen der Ölgesellschaft verkauft, "
+                              "dafür darf diese E-Rechnung nicht die Station als Verkäufer nennen" % label)
+            else:
+                fehler.append("unbekannte Summenzeile „%s“ auf der Rechnungsseite" % label)
+    for p in positionen:
+        if KRAFTSTOFF.search(p["bezeichnung"]):
+            fehler.append("Position „%s“ ist Kraftstoff (Verkauf im Namen der Ölgesellschaft)" % p["bezeichnung"])
+            break
+    if not positionen:
+        fehler.append("keine Lieferschein-Positionen gefunden")
+    je_typ = {}
+    for p in positionen:
+        if p["typ"] not in raten:
+            fehler.append("Steuertyp %s ohne Satz in der Legende" % p["typ"])
+            break
+        je_typ[p["typ"]] = je_typ.get(p["typ"], Decimal(0)) + p["betrag"]
+    for typ, brutto in je_typ.items():
+        # 0 %-Positionen (z. B. Lotto): ob und wie sie in die E-Rechnung dürfen, entscheidet erechnung.erzeuge
+        # anhand des eingestellten Befreiungsgrunds – hier wird nur gelesen und nachgerechnet.
+        m = mwst.get(typ)
+        if not m or not all(k in m for k in ("netto", "steuer", "brutto")):
+            fehler.append("Steueraufteilung für Typ %s fehlt auf der Rechnungsseite" % typ)
+            continue
+        if m["satz"] != raten.get(typ):
+            fehler.append("Steuersatz Typ %s passt nicht zur Legende" % typ)
+        if m["brutto"] != brutto:
+            fehler.append("Positionen Typ %s ergeben %s, auf der Rechnung stehen %s" % (typ, brutto, m["brutto"]))
+        if m["netto"] + m["steuer"] != m["brutto"]:
+            fehler.append("Netto + Steuer ≠ Brutto bei Typ %s" % typ)
+        if abs(m["netto"] * m["satz"] / 100 - m["steuer"]) > Decimal("0.01"):
+            fehler.append("Steuerbetrag Typ %s passt nicht zum Satz" % typ)
+    for typ in mwst:
+        if typ not in je_typ:
+            fehler.append("Steueraufteilung nennt Typ %s, aber keine Position hat ihn" % typ)
+    gesamt = sum(je_typ.values(), Decimal(0))
+    zahlbetrag = betrag_zahl(kopf.get("betrag", ""))
+    if zahlbetrag is None or gesamt != zahlbetrag:
+        fehler.append("Summe aller Positionen (%s) ≠ Zahlbetrag (%s)" % (gesamt, kopf.get("betrag")))
+    if not verkaeufer["steuernummer"] and not verkaeufer["ust_id"]:
+        fehler.append("Steuernummer des Verkäufers nicht gefunden")
+    if not (verkaeufer["name"] and verkaeufer["plz"] and verkaeufer["ort"]):
+        fehler.append("Anschrift des Verkäufers nicht vollständig")
+    if verkaeufer["lastschrift"] and not verkaeufer["glaeubiger_id"]:
+        fehler.append("Lastschrift ohne Gläubiger-ID")
+    return {"positionen": positionen, "raten": raten, "mwst": mwst, "verkaeufer": verkaeufer,
+            "kaeufer": kaeufer, "kategorien": [(l, str(b)) for l, b in kategorien]}, fehler
+
+
+def eingebettete_xml(roh):
+    """Hat die PDF schon eine E-Rechnung (factur-x.xml / zugferd-invoice.xml / xrechnung.xml)? -> Name oder ''."""
+    try:
+        from pypdf import PdfReader
+        anh = PdfReader(io.BytesIO(roh)).attachments
+        for n in anh:
+            if n.lower() in ("factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"):
+                return n
+    except Exception:
+        pass
+    return ""
+
+
+# ---------- Allgemeine Rechnungen (andere Programme) ----------
+# Greift nur, wenn das Kassen-Formular nicht erkannt wurde. Gesucht wird nach üblichen
+# Beschriftungen. Auch hier gilt: nicht eindeutig -> Fehler, die Rechnung geht nicht raus.
+
+_ZAHL = r"(-?\d{1,3}(?:\.\d{3})*,\d{2}|-?\d+,\d{2})"
+A_KUNDE = re.compile(r"\b(?:Kunden|Kd|Debitoren|Mitglieds|Kontakt)[\s.-]*(?:nummer|nr)\b\.?\s*[:#]?\s*(\d{1,9})\b", re.I)
+A_RECHNUNG = re.compile(r"\bRechnungs?[\s.-]*(?:nummer|nr)\b\.?\s*[:#]?\s*([A-Za-z]{0,4}[-/]?\d[\dA-Za-z/-]{0,24})", re.I)
+A_DATUM = re.compile(r"\b(?:Rechnungsdatum|Belegdatum|Datum)\b\s*[:]?\s*(\d{1,2}\.\d{1,2}\.\d{4})", re.I)
+A_ZEITRAUM = re.compile(r"\b(?:Leistungszeitraum|Zeitraum|Abrechnungszeitraum)\b\s*[:]?\s*(?:vom\s+)?(\d{2}\.\d{2}\.\d{4})\s*(?:-|–|bis)\s*(\d{2}\.\d{2}\.\d{4})", re.I)
+# Reihenfolge = Vorrang: was zu zahlen ist, schlägt Zwischensummen.
+A_BETRAEGE = [re.compile(r"\b" + b + r"\b[^0-9\n]{0,20}?" + _ZAHL, re.I) for b in (
+    r"zu\s+zahlen(?:der\s+Betrag)?", r"Zahlbetrag", r"Rechnungsbetrag", r"Gesamtbetrag(?:\s+brutto)?",
+    r"Endbetrag", r"Bruttobetrag", r"Gesamtsumme", r"Summe\s+brutto", r"Gesamt\s+brutto")]
+
+
+def _datum_norm(text):
+    try:
+        return datetime.datetime.strptime(text, "%d.%m.%Y").strftime("%d.%m.%Y")
+    except ValueError:
+        return ""
+
+
+def lies_allgemein(seiten, dateiname):
+    fehler, hinweise = [], []
+    zeilen_je_seite = [[" ".join(t for _, t in z[1]) for z in _zeilen(s)] for s in seiten]
+    text = "\n".join("\n".join(z) for z in zeilen_je_seite)
+    kunden = {nummer(m) for m in A_KUNDE.findall(text)}
+    rechnungen = {m.strip("-/") for m in A_RECHNUNG.findall(text)}
+    daten = {d for d in (_datum_norm(m) for m in A_DATUM.findall(text)) if d}
+    if not kunden:
+        fehler.append("Kundennummer nicht gefunden (gesucht: „Kundennummer“, „Kunden-Nr.“, „Kd.-Nr.“)")
+    elif len(kunden) > 1:
+        fehler.append("mehrere Kundennummern in einer Datei: %s" % ", ".join(sorted(kunden)))
+    if not rechnungen:
+        fehler.append("Rechnungsnummer nicht gefunden (gesucht: „Rechnungsnummer“, „Rechnung Nr.“)")
+    elif len(rechnungen) > 1:
+        fehler.append("mehrere Rechnungsnummern in einer Datei: %s" % ", ".join(sorted(rechnungen)[:4]))
+    if not daten:
+        fehler.append("Rechnungsdatum nicht gefunden")
+    elif len(daten) > 1:
+        # Häufig stehen Liefer- und Rechnungsdatum da: das mit "Rechnungsdatum" beschriftete gewinnt.
+        genau = {_datum_norm(m) for m in re.findall(r"\bRechnungsdatum\b\s*[:]?\s*(\d{1,2}\.\d{1,2}\.\d{4})", text, re.I)}
+        genau.discard("")
+        if len(genau) == 1:
+            daten = genau
+        else:
+            fehler.append("mehrere Daten gefunden, Rechnungsdatum nicht eindeutig: %s" % ", ".join(sorted(daten)[:4]))
+    betrag = ""
+    for muster in A_BETRAEGE:
+        werte = {w for w in muster.findall(text) if betrag_zahl(w) is not None}
+        if len(werte) == 1:
+            betrag = werte.pop()
+            break
+        if len(werte) > 1:
+            # letzte Nennung ist bei Summenblöcken die Endsumme
+            alle = [w for w in muster.findall(text) if betrag_zahl(w) is not None]
+            betrag = alle[-1]
+            hinweise.append("mehrere Beträge gefunden, übernommen: %s" % betrag)
+            break
+    if not betrag:
+        fehler.append("Rechnungsbetrag nicht gefunden")
+    elif betrag_zahl(betrag) < 0:
+        hinweise.append("Betrag ist negativ (Gutschrift?)")
+    von = bis = ""
+    z = sorted(set(A_ZEITRAUM.findall(text)) | set(ZEITRAUM.findall(text)))
+    if len(z) == 1:
+        von, bis = z[0]
+    leer = [str(i) for i, s in enumerate(seiten, 1) if not s]
+    if leer and text.strip():
+        hinweise.append("Seite %s hat keinen lesbaren Text (Scan oder Bild?). Bitte ansehen, ob sie wirklich zu "
+                        "dieser Rechnung gehört" % ", ".join(leer)[:40])
+    if not text.strip():
+        fehler = ["PDF enthält keinen lesbaren Text (Scan oder Bild?)"]
+    elif not kunden and not rechnungen and not betrag:
+        fehler = ["Das sieht nicht wie eine Rechnung aus (keine Kundennummer, Rechnungsnummer oder Betrag gefunden)"]
+    rechnung = sorted(rechnungen)[0] if len(rechnungen) == 1 else ""
+    kopf = " ".join(zeilen_je_seite[0][:40]) if zeilen_je_seite else ""
+    return {
+        "rechnungsnummer": rechnung, "rechnungsnummer_anzeige": rechnung,
+        "kundennummer": sorted(kunden)[0] if len(kunden) == 1 else "",
+        "datum": sorted(daten)[0] if len(daten) == 1 else "",
+        "von": von, "bis": bis, "betrag": betrag,
+        "empfaenger": [], "kopftext": kopf[:2000], "format": "allgemein",
+        "seiten": len(seiten), "fehler": fehler, "hinweise": hinweise,
     }
 
 
@@ -313,7 +713,25 @@ def lies_bytes(roh, dateiname):
         erg = dict(leer)
         erg["fehler"] = [str(e)]
     else:
-        erg = lies_seiten(seiten, dateiname)
+        kasse = any(_werte_neben(s, M_KUNDE) or _werte_neben(s, M_RECHNUNG) for s in seiten)
+        if kasse or not any(seiten):
+            erg = lies_seiten(seiten, dateiname)
+            erg["format"] = "kasse"
+            if kasse and not erg["fehler"]:
+                try:
+                    erg["details"], erg["erechnung_fehler"] = lies_kasse_details(seiten, erg)
+                except Exception as e:   # nie abstürzen: dann eben keine E-Rechnung
+                    erg["details"], erg["erechnung_fehler"] = None, ["Details nicht lesbar (%s)" % type(e).__name__]
+        else:
+            erg = lies_allgemein(seiten, dateiname)
+        erg["xml_vorhanden"] = eingebettete_xml(roh)
+        if erg["xml_vorhanden"]:
+            try:
+                from pypdf import PdfReader
+                x = PdfReader(io.BytesIO(roh)).attachments[erg["xml_vorhanden"]][0]
+                erg["_xml"] = x if len(x) <= MAX_XML else b""
+            except Exception:
+                erg["_xml"] = None
     erg["sha256"] = hashlib.sha256(roh).hexdigest()
     erg["bytes"] = len(roh)
     return erg
