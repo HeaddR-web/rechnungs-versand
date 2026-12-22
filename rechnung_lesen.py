@@ -14,6 +14,8 @@ in "fehler" zurück, und eine Rechnung mit Fehler wird vom Dienst nie verschickt
 Die PDF kommt von außen (USB-Stick): nur normale Dateien, Größen- und Seitengrenze,
 jeder Lesefehler wird zu einem Fehler-Eintrag und nie zu einem Absturz.
 """
+from __future__ import annotations
+
 import datetime
 import hashlib
 import io
@@ -22,6 +24,7 @@ import re
 import stat
 import sys
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 _HIER = os.path.dirname(os.path.abspath(__file__))
 _LIB = os.path.join(_HIER, "lib")
@@ -64,21 +67,26 @@ M_RECHNUNGSBETRAG = frozenset({"RECHNUNGSBETRAG", "RECHNUNGSBETRAG:"})
 ANREDEN = {"FIRMA", "HERRN", "HERR", "FRAU", "EHELEUTE", "FAMILIE"}   # Zeile über dem Namen im Anschriftfeld
 
 
+# Eine Seite: Textstücke als (Höhe, Abstand von links, Text). Zeile: Höhe und ihre Stücke von links nach rechts.
+Stuecke = list[tuple[float, float, str]]
+Zeilen = list[tuple[float, list[tuple[float, str]]]]
+
+
 class _Stueck(tuple):
     """(y, x, text) wie bisher, dazu die Schriftgröße (0 = unbekannt). Entpacken mit y, x, t = s geht weiter."""
     groesse = 0.0
 
 
-def _kompakt(text):
+def _kompakt(text: str) -> str:
     return re.sub(r"\s+", "", text).upper()
 
 
-def nummer(text):
+def nummer(text: str) -> str:
     """'000042' -> '42'. Kunden- und Rechnungsnummern werden ohne führende Nullen verglichen."""
     return str(int(text))
 
 
-def datum_ok(text):
+def datum_ok(text: str) -> bool:
     if not DATUM.match(text or ""):
         return False
     try:
@@ -88,7 +96,7 @@ def datum_ok(text):
     return True
 
 
-def betrag_zahl(text):
+def betrag_zahl(text: str) -> Decimal | None:
     """'1.234,56' -> Decimal('1234.56'); None, wenn es kein Betrag ist."""
     if not BETRAG.match(text or ""):
         return None
@@ -98,7 +106,7 @@ def betrag_zahl(text):
         return None
 
 
-def datei_bytes(pfad):
+def datei_bytes(pfad: str) -> tuple[bytes, None] | tuple[None, str]:
     """Liest die Datei einmal ganz. Gibt (bytes, None) oder (None, Fehlertext) zurück."""
     try:
         st = os.lstat(pfad)
@@ -120,7 +128,7 @@ def datei_bytes(pfad):
     return roh, None
 
 
-def _seiten_stuecke(roh):
+def _seiten_stuecke(roh: bytes) -> list[Stuecke]:
     """PDF-Bytes -> Liste je Seite mit (y, x, text). Wirft ValueError mit lesbarem Grund."""
     try:
         from pypdf import PdfReader
@@ -137,9 +145,10 @@ def _seiten_stuecke(roh):
             raise ValueError("PDF hat mehr als %d Seiten" % MAX_SEITEN)
         seiten, gesamt = [], 0
         for seite in leser.pages:
-            stuecke = []
+            stuecke: Stuecke = []
 
-            def besucher(text, cm, tm, font_dict, font_size, _s=stuecke):
+            def besucher(text: str, cm: list[float], tm: list[float], font_dict: Any, font_size: float,
+                         _s: list[Any] = stuecke) -> None:
                 t = (text or "").strip()
                 if t and len(_s) <= MAX_STUECKE_SEITE:
                     try:
@@ -164,9 +173,9 @@ def _seiten_stuecke(roh):
         raise ValueError("PDF nicht lesbar (%s)" % type(e).__name__) from e
 
 
-def _zeilen(stuecke):
+def _zeilen(stuecke: Stuecke) -> list[Any]:
     """Stücke zu Zeilen bündeln (gleiche Höhe), je Zeile von links nach rechts."""
-    zeilen = []
+    zeilen: list[Any] = []
     for y, x, t in sorted(stuecke, key=lambda s: (-s[0], s[1])):
         if zeilen and abs(zeilen[-1][0] - y) <= ZEILEN_TOLERANZ:
             zeilen[-1][1].append((x, t))
@@ -177,7 +186,7 @@ def _zeilen(stuecke):
     return zeilen
 
 
-def _werte_neben(stuecke, marken):
+def _werte_neben(stuecke: Stuecke, marken: frozenset[str]) -> list[str]:
     """Alle Werte, die in derselben Zeile rechts neben einer der Beschriftungen 'marken' stehen."""
     werte = []
     for y, x, t in stuecke:
@@ -189,7 +198,7 @@ def _werte_neben(stuecke, marken):
     return werte
 
 
-def _empfaenger(stuecke):
+def _empfaenger(stuecke: Stuecke) -> list[str]:
     """Anschriftfeld links neben dem Nummernblock.
 
     Unten endet es auf Höhe des Nummernblocks (Kunden- bzw. Rechnungsnummer). Oben endet es an der klein gedruckten
@@ -220,7 +229,7 @@ def _empfaenger(stuecke):
     return [" ".join(t for _, t in z[1]) for z in _zeilen(block)]
 
 
-def lies_seiten(seiten, dateiname):
+def lies_seiten(seiten: list[Stuecke], dateiname: str) -> dict[str, Any]:
     """Kern ohne Dateizugriff: Seiten-Stücke plus Dateiname -> Ergebnis.
 
     Ergebnis: dict mit rechnungsnummer, kundennummer, datum, von, bis, betrag (Text wie
@@ -229,8 +238,8 @@ def lies_seiten(seiten, dateiname):
     fehler, hinweise = [], []
     kunden, rechnungen, daten = set(), set(), set()
     zahlbetraege, rechnungsbetraege, zeitraeume, abbuchungen = [], [], [], []
-    empfaenger = []
-    anzeige = {}                   # Rechnungsnummer so, wie sie gedruckt ist (mit Nullen)
+    empfaenger: list[str] = []
+    anzeige: dict[str, str] = {}                   # Rechnungsnummer so, wie sie gedruckt ist (mit Nullen)
     kopfseiten = 0
 
     for nr, stuecke in enumerate(seiten, 1):
@@ -316,7 +325,7 @@ def lies_seiten(seiten, dateiname):
         abbuchung = {"betrag": abbuchungen[0][0], "datum": abbuchungen[0][1]}
     if len(zahlbetraege) == 1 and betrag_zahl(zahlbetraege[0][1]) is not None:
         betrag = zahlbetraege[0][1]
-        if betrag_zahl(betrag) < 0:
+        if (betrag_zahl(betrag) or 0) < 0:
             hinweise.append("Zahlbetrag ist negativ (Gutschrift?)")
         gleich = [w for _, w in rechnungsbetraege if betrag_zahl(w) is not None]
         if len(gleich) == 1 and betrag_zahl(gleich[0]) != betrag_zahl(betrag):
@@ -330,7 +339,7 @@ def lies_seiten(seiten, dateiname):
         if len(gleich) == 1 and len(rechnungsbetraege) == 1 and abbuchung:
             if betrag_zahl(gleich[0]) == betrag_zahl(abbuchung["betrag"]):
                 betrag = gleich[0]
-                if betrag_zahl(betrag) < 0:
+                if (betrag_zahl(betrag) or 0) < 0:
                     hinweise.append("Zahlbetrag ist negativ (Gutschrift?)")
             else:
                 fehler.append("Rechnungsbetrag %s und Abbuchungsbetrag %s weichen ab" % (gleich[0], abbuchung["betrag"]))
@@ -393,18 +402,18 @@ KATEGORIEN_ERLAUBT = {"GESAMTSUMMESHOP", "SONSTIGES", "BARANTEIL", "GESAMTSUMMEZ
 KRAFTSTOFF = re.compile(r"kraftstoff|diesel|super\b|super\s*plus|benzin|e10\b|e5\b|lpg|autogas|adblue|schmierstoff|motor[öo]l", re.I)
 
 
-def _dez(text):
+def _dez(text: str) -> Decimal:
     return Decimal(text.replace(".", "").replace(",", "."))
 
 
-def _zeilentexte(stuecke):
+def _zeilentexte(stuecke: Stuecke) -> Zeilen:
     return [(z[0], [(x, t) for x, t in z[1]]) for z in _zeilen(stuecke)]
 
 
 ZAHLUNGSWOERTER = ("SEPA", "MANDATSREFERENZ", "MANDATS-ID", "ZAHLBAR", "ÜBERWEIS", "ABBUCHEN")
 
 
-def _lies_position(teile, x_bez, seite):
+def _lies_position(teile: list[tuple[float, str]], x_bez: float, seite: int) -> dict[str, Any] | None:
     """Eine Lieferschein-Zeile -> Position, oder None, wenn ein Pflichtfeld fehlt."""
     i_preis = next((i for i, (_, t) in enumerate(teile) if P_PREIS.match(t)), None)
     if i_preis is None:
@@ -426,12 +435,12 @@ def _lies_position(teile, x_bez, seite):
     }
 
 
-def _ist_rechnungsseite(stuecke):
+def _ist_rechnungsseite(stuecke: Stuecke) -> bool:
     texte = [_kompakt(t) for _, _, t in stuecke]
     return any(t.startswith("RECHNUNG-") for t in texte) and any(t in M_ZAHLBETRAG | M_RECHNUNGSBETRAG for t in texte)
 
 
-def _lies_positionen(zeilen, seite, fehler):
+def _lies_positionen(zeilen: Zeilen, seite: int, fehler: list[str]) -> list[dict[str, Any]]:
     """Alle Positionen einer Lieferschein-Seite. Seiten ohne Spaltenkopf (Bezeichnung, Preis) haben keine."""
     kopfzeile = next((teile for _, teile in zeilen if {"Bezeichnung", "Preis"} <= {t for _, t in teile}), None)
     if not kopfzeile:
@@ -449,7 +458,7 @@ def _lies_positionen(zeilen, seite, fehler):
     return positionen
 
 
-def _lies_kategorien(zeilen):
+def _lies_kategorien(zeilen: Zeilen) -> list[tuple[str, Decimal]]:
     """Summenzeilen zwischen "Betrag EUR" und "Gesamtsumme Waren" -> [(Beschriftung, Betrag)]."""
     kategorien, im_block = [], False
     for _, teile in zeilen:
@@ -464,10 +473,10 @@ def _lies_kategorien(zeilen):
     return kategorien
 
 
-def _lies_mwst(zeilen):
+def _lies_mwst(zeilen: Zeilen) -> dict[str, dict[str, Decimal]]:
     """Steueraufteilung -> {Typ: {"satz", "netto", "steuer", "brutto"}} (nur, was wirklich dasteht)."""
     felder = {"GESAMTSUMMEVERKAUFOHNE": "netto", "GESAMTSUMME": "steuer", "GESAMTSUMMEVERKAUFINCL.": "brutto"}
-    mwst = {}
+    mwst: dict[str, dict[str, Decimal]] = {}
     for _, teile in zeilen:
         if len(teile) < 3:
             continue
@@ -478,7 +487,7 @@ def _lies_mwst(zeilen):
     return mwst
 
 
-def _lies_zahlung(zeilen, verkaeufer, fehler):
+def _lies_zahlung(zeilen: Zeilen, verkaeufer: dict[str, Any], fehler: list[str]) -> None:
     """Lastschrift, Mandat, Konto des Kunden und der Zahlungstext."""
     zahl_text = []
     for _, teile in zeilen:
@@ -502,7 +511,7 @@ def _lies_zahlung(zeilen, verkaeufer, fehler):
     verkaeufer["zahlungstext"] = " ".join(zahl_text)[:500]
 
 
-def _lies_stammdaten(zeilen, verkaeufer):
+def _lies_stammdaten(zeilen: Zeilen, verkaeufer: dict[str, Any]) -> None:
     """Name (oberste Zeile), Steuernummern, Gläubiger-ID, Mail und die Anschrift links unten."""
     oben = max(y for y, _ in zeilen)
     fuss_links = []
@@ -534,7 +543,7 @@ def _lies_stammdaten(zeilen, verkaeufer):
             verkaeufer["strasse"] = t
 
 
-def _wert_unter(stuecke, marke):
+def _wert_unter(stuecke: Stuecke, marke: str) -> str:
     """Wert direkt unter einer Beschriftung (gleiche Spalte, nächste Zeile darunter)."""
     for y, x, t in stuecke:
         if _kompakt(t) == marke:
@@ -545,7 +554,7 @@ def _wert_unter(stuecke, marke):
     return ""
 
 
-def _wert_daneben(stuecke, marke):
+def _wert_daneben(stuecke: Stuecke, marke: str) -> str:
     """Neuere Kasse: Beschriftung und Wert in einem Stück ("IBAN: DE89…"), nur in der Fußzeile. Die Zeile mit
     dem Konto des Kunden ("IBAN: … BIC: … abbuchen.") passt nicht, weil dort mehr steht."""
     werte = {m.group(1) for y, _, t in stuecke if y < 130
@@ -553,7 +562,7 @@ def _wert_daneben(stuecke, marke):
     return werte.pop() if len(werte) == 1 else ""
 
 
-def _lies_bank(stuecke, verkaeufer):
+def _lies_bank(stuecke: Stuecke, verkaeufer: dict[str, Any]) -> None:
     iban = re.sub(r"\s", "", _wert_unter(stuecke, "IBAN:") or _wert_daneben(stuecke, "IBAN:"))
     bic = re.sub(r"\s", "", _wert_unter(stuecke, "BIC:") or _wert_daneben(stuecke, "BIC:"))
     if re.match(r"^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$", iban):
@@ -562,7 +571,7 @@ def _lies_bank(stuecke, verkaeufer):
         verkaeufer["bic"] = bic
 
 
-def _lies_kaeufer(zeilen):
+def _lies_kaeufer(zeilen: list[str]) -> dict[str, Any]:
     """Anschriftenfeld -> Name, Straße, PLZ, Ort."""
     kaeufer = {"name": "", "strasse": "", "plz": "", "ort": ""}
     treffer = [(i, m) for i, m in enumerate(P_PLZ.match(z) for z in zeilen) if m]
@@ -579,7 +588,7 @@ def _lies_kaeufer(zeilen):
     return kaeufer
 
 
-def _pruefe_kraftstoff(kategorien, positionen):
+def _pruefe_kraftstoff(kategorien: list[tuple[str, Decimal]], positionen: list[dict[str, Any]]) -> list[str]:
     fehler = []
     for label, _ in kategorien:
         if _kompakt(label) not in KATEGORIEN_ERLAUBT:
@@ -595,12 +604,13 @@ def _pruefe_kraftstoff(kategorien, positionen):
     return fehler
 
 
-def _pruefe_summen(positionen, raten, mwst, zahlbetrag_text):
+def _pruefe_summen(positionen: list[dict[str, Any]], raten: dict[str, Decimal], mwst: dict[str, dict[str, Decimal]],
+                   zahlbetrag_text: str | None) -> list[str]:
     """Rechnet die Rechnung nach: Positionen gegen Steueraufteilung, Steuer gegen Satz, alles gegen den Zahlbetrag."""
     fehler = []
     if not positionen:
         fehler.append("keine Lieferschein-Positionen gefunden")
-    je_typ = {}
+    je_typ: dict[str, Any] = {}
     for p in positionen:
         if p["typ"] not in raten:
             fehler.append("Steuertyp %s ohne Satz in der Legende" % p["typ"])
@@ -631,7 +641,7 @@ def _pruefe_summen(positionen, raten, mwst, zahlbetrag_text):
     return fehler
 
 
-def _pruefe_verkaeufer(verkaeufer):
+def _pruefe_verkaeufer(verkaeufer: dict[str, Any]) -> list[str]:
     fehler = []
     if not verkaeufer["steuernummer"] and not verkaeufer["ust_id"]:
         fehler.append("Steuernummer des Verkäufers nicht gefunden")
@@ -642,9 +652,9 @@ def _pruefe_verkaeufer(verkaeufer):
     return fehler
 
 
-def lies_kasse_details(seiten, kopf):
+def lies_kasse_details(seiten: list[Stuecke], kopf: dict[str, Any]) -> tuple[dict[str, Any] | None, list[str]]:
     """seiten: Stücke je Seite; kopf: Ergebnis von lies_seiten. -> (details, fehler)."""
-    fehler = []
+    fehler: list[str] = []
     positionen, raten = [], {}
     rechnungsseite, rechnungsstuecke = None, []
     for nr, stuecke in enumerate(seiten, 1):
@@ -675,7 +685,7 @@ def lies_kasse_details(seiten, kopf):
             "kategorien": [(kat, str(b)) for kat, b in kategorien]}, fehler
 
 
-def eingebettete_xml(roh):
+def eingebettete_xml(roh: bytes) -> str:
     """Hat die PDF schon eine E-Rechnung (factur-x.xml / zugferd-invoice.xml / xrechnung.xml)? -> Name oder ''."""
     try:
         from pypdf import PdfReader
@@ -703,14 +713,14 @@ A_BETRAEGE = [re.compile(r"\b" + b + r"\b[^0-9\n]{0,20}?" + _ZAHL, re.I) for b i
     r"Endbetrag", r"Bruttobetrag", r"Gesamtsumme", r"Summe\s+brutto", r"Gesamt\s+brutto")]
 
 
-def _datum_norm(text):
+def _datum_norm(text: str) -> str:
     try:
         return datetime.datetime.strptime(text, "%d.%m.%Y").strftime("%d.%m.%Y")
     except ValueError:
         return ""
 
 
-def lies_allgemein(seiten, dateiname):
+def lies_allgemein(seiten: list[Stuecke], dateiname: str) -> dict[str, Any]:
     fehler, hinweise = [], []
     zeilen_je_seite = [[" ".join(t for _, t in z[1]) for z in _zeilen(s)] for s in seiten]
     text = "\n".join("\n".join(z) for z in zeilen_je_seite)
@@ -749,7 +759,7 @@ def lies_allgemein(seiten, dateiname):
             break
     if not betrag:
         fehler.append("Rechnungsbetrag nicht gefunden")
-    elif betrag_zahl(betrag) < 0:
+    elif (betrag_zahl(betrag) or 0) < 0:
         hinweise.append("Betrag ist negativ (Gutschrift?)")
     von = bis = ""
     z = sorted(set(A_ZEITRAUM.findall(text)) | set(ZEITRAUM.findall(text)))
@@ -775,7 +785,7 @@ def lies_allgemein(seiten, dateiname):
     }
 
 
-def lies_bytes(roh, dateiname):
+def lies_bytes(roh: bytes, dateiname: str) -> dict[str, Any]:
     """PDF-Bytes -> Ergebnis wie lies_seiten, dazu sha256 und Größe."""
     leer = {"rechnungsnummer": "", "rechnungsnummer_anzeige": "", "kundennummer": "", "datum": "", "von": "", "bis": "",
             "betrag": "", "empfaenger": [], "seiten": 0, "fehler": [], "hinweise": []}
@@ -796,11 +806,12 @@ def lies_bytes(roh, dateiname):
                     erg["details"], erg["erechnung_fehler"] = None, ["Details nicht lesbar (%s)" % type(e).__name__]
         else:
             erg = lies_allgemein(seiten, dateiname)
-        erg["xml_vorhanden"] = eingebettete_xml(roh)
-        if erg["xml_vorhanden"]:
+        anhang = eingebettete_xml(roh)
+        erg["xml_vorhanden"] = anhang
+        if anhang:
             try:
                 from pypdf import PdfReader
-                x = PdfReader(io.BytesIO(roh)).attachments[erg["xml_vorhanden"]][0]
+                x = PdfReader(io.BytesIO(roh)).attachments[anhang][0]
                 erg["_xml"] = x if len(x) <= MAX_XML else b""
             except Exception:  # noqa: BLE001 (None heißt weiter unten nicht prüfbar)
                 erg["_xml"] = None
@@ -809,7 +820,7 @@ def lies_bytes(roh, dateiname):
     return erg
 
 
-def lies_rechnung(pfad):
+def lies_rechnung(pfad: str) -> dict[str, Any]:
     """Pfad -> Ergebnis. Wirft nie, Fehler stehen im Ergebnis."""
     name = os.path.basename(pfad)
     roh, grund = datei_bytes(pfad)

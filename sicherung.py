@@ -18,6 +18,8 @@ Ein Ort gilt nur, wenn dort unsere Kennung liegt: Ein anderer USB-Stick mit dems
 buchstaben wird nicht stillschweigend beschrieben. Fehlt der Ort, wird das angezeigt; beim nächsten
 Mal wird alles nachgeholt. Eine gespeicherte Anmeldung (zugang.dat) wird nie mitgesichert.
 """
+from __future__ import annotations
+
 import datetime
 import hashlib
 import io
@@ -27,6 +29,10 @@ import re
 import secrets
 import threading
 import zipfile
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from dienst import Kern
 
 ORDNERNAME = "Rechnungsversand-Sicherung"
 MARKE = "sicherung-kennung.txt"
@@ -68,7 +74,7 @@ entpacken, die Ordner "archiv" aus allen Monats-ZIPs dazukopieren.
 """
 
 
-def _nicht_lesbar(fehler):
+def _nicht_lesbar(fehler: OSError) -> None:
     """Für os.walk: Ein nicht lesbarer Ordner ist ein Fehler der Sicherung und wird nicht still übersprungen."""
     raise fehler
 
@@ -77,22 +83,22 @@ class OrtFehler(Exception):
     """Text, der so in der Oberfläche steht."""
 
 
-def _jetzt():
+def _jetzt() -> str:
     return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
-def _normal(p):
+def _normal(p: str) -> str:
     return os.path.normcase(os.path.abspath(p))
 
 
-def _liegt_in(p, ordner):
+def _liegt_in(p: str, ordner: str) -> bool:
     try:
         return os.path.commonpath([_normal(p), _normal(ordner)]) == _normal(ordner)
     except ValueError:            # anderes Laufwerk
         return False
 
 
-def gleiche_platte(a, b):
+def gleiche_platte(a: str, b: str) -> bool:
     """Gleicher Laufwerksbuchstabe/Netzpfad? (OneDrive zählt als anderer Ort: Es liegt zusätzlich in der Cloud.)"""
     cloud = os.environ.get("OneDrive")
     if cloud and _liegt_in(b, cloud):
@@ -100,7 +106,7 @@ def gleiche_platte(a, b):
     return os.path.splitdrive(_normal(a))[0] == os.path.splitdrive(_normal(b))[0]
 
 
-def _schreiben_geprueft(ziel, roh):
+def _schreiben_geprueft(ziel: str, roh: bytes) -> None:
     """Schreiben, zurücklesen, vergleichen – erst dann gilt die Datei."""
     tmp = "%s.tmp-%s" % (ziel, secrets.token_hex(4))
     try:
@@ -120,13 +126,13 @@ def _schreiben_geprueft(ziel, roh):
 
 
 class Sicherung:
-    def __init__(self, kern, ort1):
+    def __init__(self, kern: Kern, ort1: str) -> None:
         self.kern, self.daten, self.wunsch1 = kern, os.path.abspath(kern.daten), os.path.abspath(ort1)
         self.konfig_pfad = os.path.join(self.daten, KONFIG)
         self.schloss = threading.RLock()        # Einstellungen und Status
         self.arbeit = threading.Lock()          # immer nur ein Sicherungslauf
         self.wecker = threading.Event()
-        self.status = {"1": {}, "2": {}}
+        self.status: dict[str, dict[str, str]] = {"1": {}, "2": {}}
         try:
             with open(self.konfig_pfad, encoding="utf-8") as f:
                 k = json.load(f)
@@ -146,24 +152,24 @@ class Sicherung:
 
     # ----- Einstellungen -----
 
-    def _merken(self):
+    def _merken(self) -> None:
         with self.schloss:
             k = {"kennung": self.kennung, "ort1": self.orte["1"], "ort2": self.orte["2"],
                  "status1": self.status["1"], "status2": self.status["2"]}
-            k = json.dumps(k, ensure_ascii=False, indent=1).encode("utf-8")
+            roh = json.dumps(k, ensure_ascii=False, indent=1).encode("utf-8")
             try:
-                _schreiben_geprueft(self.konfig_pfad, k)
+                _schreiben_geprueft(self.konfig_pfad, roh)
             except OSError:
                 pass
 
-    def _marke(self, ordner):
+    def _marke(self, ordner: str) -> str:
         try:
             with open(os.path.join(ordner, MARKE), encoding="utf-8") as f:
                 return f.read(200).split("\n")[0].strip()
         except (OSError, ValueError):
             return ""
 
-    def _anlegen(self, eltern):
+    def _anlegen(self, eltern: str) -> str:
         """Sicherungsordner unter eltern anlegen (oder den eigenen wiederfinden). Fremde Sicherungen bleiben unberührt."""
         for name in (ORDNERNAME, "%s-%s" % (ORDNERNAME, self.kennung[:6])):
             ziel = os.path.join(eltern, name)
@@ -176,7 +182,7 @@ class Sicherung:
             return ziel
         raise OSError("Ordner %s ist schon anders belegt" % ORDNERNAME)
 
-    def ort2_setzen(self, gewaehlt):
+    def ort2_setzen(self, gewaehlt: str) -> None:
         """Zweiten Sicherungsort festlegen und gleich dorthin sichern."""
         gewaehlt = os.path.abspath(gewaehlt)
         if not os.path.isdir(gewaehlt):
@@ -208,7 +214,7 @@ class Sicherung:
         if grund:
             raise OrtFehler(grund)
 
-    def info(self):
+    def info(self) -> list[dict[str, Any]]:
         """Für die Oberfläche."""
         with self.schloss:
             aus = []
@@ -220,7 +226,7 @@ class Sicherung:
 
     # ----- Sichern -----
 
-    def _klein(self, im_lauf=False):
+    def _klein(self, im_lauf: bool = False) -> dict[str, bytes] | None:
         """Alle Dateien außer dem Archiv, auf einmal gelesen (unter dem Schloss des Programms: kein halber Stand).
         im_lauf: in der langen Pause eines Versands, da schreibt gerade niemand ins Protokoll."""
         aus = {}
@@ -238,7 +244,7 @@ class Sicherung:
                         aus[os.path.relpath(voll, self.daten)] = f.read()
         return aus
 
-    def _archiv_abgleichen(self, ziel):
+    def _archiv_abgleichen(self, ziel: str) -> None:
         quelle = os.path.join(self.daten, "archiv")
         if not os.path.isdir(quelle):
             return
@@ -261,7 +267,7 @@ class Sicherung:
                 os.makedirs(zo, exist_ok=True)
                 _schreiben_geprueft(nach, roh)
 
-    def _monate_abgleichen(self, ziel, klein, finger):
+    def _monate_abgleichen(self, ziel: str, klein: dict[str, bytes], finger: str) -> None:
         """Je Kalendermonat eine ZIP unter Monatssicherungen: Stand + die in diesem Monat gesendeten Rechnungen.
         Geschrieben wird nur, wenn etwas fehlt: Rechnungen des Monats, die in der ZIP noch nicht stehen, oder
         (nur im laufenden Monat) ein neuerer Stand. Gelöscht wird hier nie etwas."""
@@ -307,13 +313,13 @@ class Sicherung:
             _schreiben_geprueft(datei, puffer.getvalue())
 
     @staticmethod
-    def _aufraeumen(ordner):
+    def _aufraeumen(ordner: str) -> None:
         """Die letzten MAX_STAENDE behalten, davor je Monat den letzten."""
-        staende = sorted(n for n in os.listdir(ordner) if P_STAND.match(n))
-        alt = staende[:-MAX_STAENDE]
-        monat_letzter = {P_STAND.match(n).group(1): n for n in staende}
+        monat = {n: m.group(1) for n in sorted(os.listdir(ordner)) if (m := P_STAND.match(n))}
+        alt = list(monat)[:-MAX_STAENDE]
+        monat_letzter = {m: n for n, m in monat.items()}      # sortiert, also gewinnt der jüngste
         for n in alt:
-            if monat_letzter[P_STAND.match(n).group(1)] != n:
+            if monat_letzter[monat[n]] != n:
                 try:
                     os.remove(os.path.join(ordner, n))
                 except OSError:
@@ -325,7 +331,7 @@ class Sicherung:
                 except OSError:
                     pass
 
-    def _ein_ort(self, nr, klein, finger):
+    def _ein_ort(self, nr: str, klein: dict[str, bytes], finger: str) -> dict[str, Any]:
         if nr == "1" and not (self.orte["1"] and self._marke(self.orte["1"]) == self.kennung):
             self.orte["1"] = self._anlegen(self.wunsch1)
             self.status["1"] = {}
@@ -363,7 +369,7 @@ class Sicherung:
         self._monate_abgleichen(ziel, klein, finger)
         return {"finger": s["finger"], "stand": s["stand"], "zeit": _jetzt(), "fehler": ""}
 
-    def sichern(self, im_lauf=False):
+    def sichern(self, im_lauf: bool = False) -> bool:
         """Beide Orte sichern. Wirft nie; Fehler stehen im Status. -> True, wenn beide Kopien aktuell sind."""
         with self.arbeit:
             try:
@@ -402,19 +408,19 @@ class Sicherung:
 
     # ----- im Hintergrund -----
 
-    def anstossen(self):
+    def anstossen(self) -> None:
         self.wecker.set()
 
-    def starten(self):
+    def starten(self) -> None:
         threading.Thread(target=self._schleife, daemon=True).start()
 
-    def _schleife(self):
+    def _schleife(self) -> None:
         while True:
             self.sichern()
             self.wecker.wait(TAKT)
             self.wecker.clear()
 
-    def beim_beenden(self, hoechstens=20):
+    def beim_beenden(self, hoechstens: float = 20) -> None:
         """Letzte Sicherung vor dem Programmende. Hängt ein Netzlaufwerk, wird nicht ewig gewartet."""
         t = threading.Thread(target=self.sichern, daemon=True)
         t.start()

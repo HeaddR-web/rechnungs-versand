@@ -1,5 +1,5 @@
 name: Tests
-on: [push]
+on: [push, pull_request]
 permissions:
   contents: read
 jobs:
@@ -7,10 +7,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt
-      - run: python tests/pruefstand.py
-      - run: python tests/sabotage.py -j 4
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Linter
+        run: ruff check .
+      - name: Typen
+        run: mypy *.py
+      - name: Prüfstand, mit Abdeckung
+        run: |
+          coverage run tests/pruefstand.py
+          coverage combine
+          coverage report
+      - name: Sabotage (absichtlich kaputte Fassungen)
+        run: python tests/sabotage.py -j 4

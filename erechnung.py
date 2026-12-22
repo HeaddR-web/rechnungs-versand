@@ -14,12 +14,15 @@ Fehlt Saxon, gilt die Prüfung als nicht bestanden – es geht nichts ungeprüft
 
 Grundsatz wie überall: Was nicht stimmt, wird gemeldet, nichts wird geschätzt.
 """
+from __future__ import annotations
+
 import datetime
 import os
 import queue
 import re
 import threading
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any
 
 NS = {
     "rsm": "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100",
@@ -39,6 +42,10 @@ MAX_XML = 3 * 1024 * 1024         # eine echte E-Rechnung hat meist < 1 MB (die 
 P_UST_ID = re.compile(r"^[A-Z]{2}[A-Z0-9]{2,13}$")
 
 
+# Steuergruppen: (Kategorie, Satz) -> Netto- und Steuerbetrag
+Gruppen = dict[tuple[str, Decimal], dict[str, Decimal]]
+
+
 class XmlAbgelehnt(ValueError):
     pass
 
@@ -50,11 +57,11 @@ class _SaxonArbeiter(threading.Thread):
     Die Web-Version bedient jede Anfrage in einem anderen Faden; Saxon (GraalVM) verträgt es nicht
     auf jeder Plattform, wenn fremde Fäden denselben Prozessor benutzen. So ist es überall gleich."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(daemon=True, name="saxon")
-        self.auftraege = queue.Queue()
+        self.auftraege: queue.Queue[Any] = queue.Queue()
 
-    def run(self):
+    def run(self) -> None:
         proz, exe = None, {}
         while True:
             datei, text, antwort = self.auftraege.get()
@@ -69,19 +76,19 @@ class _SaxonArbeiter(threading.Thread):
                 antwort.put((None, e))
 
 
-_SAXON = {"arbeiter": None, "fehler": ""}
+_SAXON: dict[str, Any] = {"arbeiter": None, "fehler": ""}
 _SAXON_SCHLOSS = threading.Lock()
 SAXON_ZEITLIMIT = 120                 # Sekunden je Prüfung; danach gilt sie als nicht bestanden
 
 
-def _saxon_transform(datei, text):
+def _saxon_transform(datei: str, text: str) -> str:
     """Schematron-Stylesheet auf die XML anwenden -> Prüfbericht (SVRL) als Text. Wirft bei Fehlern."""
     with _SAXON_SCHLOSS:
         if _SAXON["arbeiter"] is None or not _SAXON["arbeiter"].is_alive():
             _SAXON["arbeiter"] = _SaxonArbeiter()
             _SAXON["arbeiter"].start()
         arbeiter = _SAXON["arbeiter"]
-    antwort = queue.Queue(maxsize=1)
+    antwort: queue.Queue[Any] = queue.Queue(maxsize=1)
     arbeiter.auftraege.put((datei, text, antwort))
     try:
         ergebnis, fehler = antwort.get(timeout=SAXON_ZEITLIMIT)
@@ -92,7 +99,7 @@ def _saxon_transform(datei, text):
     return ergebnis
 
 
-def _schematron_datei(level):
+def _schematron_datei(level: str) -> str:
     try:
         from facturx import facturx as fx
         rel = fx.FACTURX_LEVEL2schematron.get(level)
@@ -101,7 +108,7 @@ def _schematron_datei(level):
     return os.path.join(os.path.dirname(fx.__file__), "xsd_and_schematron", rel) if rel else ""
 
 
-def pruefe_regeln(xml, level="en16931"):
+def pruefe_regeln(xml: bytes | str, level: str = "en16931") -> tuple[list[str], list[str]]:
     """Alle Geschäftsregeln des Profils (für EN 16931: alle BR-Regeln der Norm) prüfen.
     -> (fehler, warnungen). Jede verletzte Regel ist ein Fehler; Regeln, die die Norm selbst
     nur als Warnung führt, kommen als Warnung zurück."""
@@ -127,7 +134,8 @@ def pruefe_regeln(xml, level="en16931"):
     ns = {"svrl": "http://purl.oclc.org/dsdl/svrl"}
     if not baum.xpath("//svrl:fired-rule", namespaces=ns):
         return ["Regelprüfung hat keine Regel angewendet (falsches Format?)"], []
-    fehler, warnungen = [], []
+    fehler: list[str] = []
+    warnungen: list[str] = []
     for fa in baum.xpath("//svrl:failed-assert", namespaces=ns):
         text = " ".join((fa.findtext("svrl:text", namespaces=ns) or "").split())
         m = re.match(r"^\[([A-Z0-9-]+)\]\s*-?\s*(.*)$", text)
@@ -149,7 +157,7 @@ _SELBSTTEST_XML = (
 ) % NS
 
 
-def selbsttest():
+def selbsttest() -> str:
     """Arbeitet die Regelprüfung auf diesem Rechner? -> '' wenn ja, sonst der Grund (fürs Betriebsprotokoll).
     Prüft eine absichtlich unvollständige Rechnung: Saxon muss laufen UND Regelverstöße melden."""
     _SAXON["fehler"] = ""
@@ -178,7 +186,7 @@ REGEL_KLARTEXT = {
 }
 
 
-def sicher_parsen(xml):
+def sicher_parsen(xml: bytes) -> Any:
     """XML aus fremder Quelle (USB-Stick) sicher lesen: keine DTD, keine Entitäten, kein Netz,
     Größengrenze. Lehnt alles mit DOCTYPE/ENTITY ab – eine E-Rechnung braucht das nie."""
     from lxml import etree
@@ -195,23 +203,23 @@ def sicher_parsen(xml):
         raise XmlAbgelehnt("eingebettete E-Rechnung ist kein lesbares XML") from None
 
 
-def _r2(x):
+def _r2(x: Decimal) -> Decimal:
     return Decimal(x).quantize(CENT, rounding=ROUND_HALF_UP)
 
 
-def _dez(text):
+def _dez(text: object) -> Decimal | None:
     try:
         return Decimal(str(text).strip())
     except InvalidOperation:
         return None
 
 
-def _datum_102(ttmmjjjj):
+def _datum_102(ttmmjjjj: str) -> str:
     t, m, j = ttmmjjjj.split(".")
     return "%s%s%s" % (j, m, t)
 
 
-def _nummer_gleich(a, b):
+def _nummer_gleich(a: str | None, b: str | None) -> bool:
     a, b = (a or "").strip(), (b or "").strip()
     if a.isdigit() and b.isdigit():
         return int(a) == int(b)
@@ -220,11 +228,12 @@ def _nummer_gleich(a, b):
 
 # ---------- 1. vorhandene E-Rechnung prüfen ----------
 
-def pruefe_vorhandene(xml, erg):
+def pruefe_vorhandene(xml: bytes, erg: dict[str, Any]) -> tuple[list[str], list[str], str]:
     """-> (fehler, hinweise, profil). Fehler = diese E-Rechnung taugt nicht; Hinweise = sollte man wissen."""
     import facturx
     from lxml import etree
-    fehler, hinweise = [], []
+    fehler: list[str] = []
+    hinweise: list[str] = []
     try:
         baum = sicher_parsen(xml)
     except XmlAbgelehnt as e:
@@ -251,7 +260,7 @@ def pruefe_vorhandene(xml, erg):
         fehler.extend("eingebettete E-Rechnung: " + f for f in f_regeln)
         hinweise.extend(w_regeln)
 
-    def text(pfad):
+    def text(pfad: str) -> str:
         r = baum.xpath(pfad, namespaces=NS)
         return r[0].strip() if r and isinstance(r[0], str) else (r[0].text.strip() if r and r[0].text else "")
 
@@ -275,7 +284,7 @@ def pruefe_vorhandene(xml, erg):
     pdf_betrag = _dez(erg.get("betrag", "").replace(".", "").replace(",", ".")) if erg.get("betrag") else None
     if pdf_betrag is None or zahl != pdf_betrag:
         fehler.append("Zahlbetrag in der E-Rechnung (%s) ≠ PDF (%s)" % (zahl, erg.get("betrag")))
-    if None in (brutto, netto, steuer, zeilen) or netto + steuer != brutto:
+    if brutto is None or netto is None or steuer is None or zeilen is None or netto + steuer != brutto:
         fehler.append("Summen in der E-Rechnung gehen nicht auf")
     # Der Zahlbetrag allein reicht nicht: mit einer "Anzahlung" ließe er sich passend machen, obwohl die
     # Rechnungssumme eine andere ist. Die PDFs der Kasse kennen keine Anzahlung: Rechnungssumme = Zahlbetrag.
@@ -295,7 +304,7 @@ def pruefe_vorhandene(xml, erg):
         # Ohne gelesene Steueraufteilung gäbe es keinen Vergleich – dann nicht blind durchwinken.
         fehler.append("Steueraufteilung der PDF nicht lesbar – die E-Rechnung der Kasse lässt sich nicht gegen die PDF prüfen")
     if d.get("mwst"):
-        im_xml = {}       # je Satz aufsummiert: mehrere Blöcke mit demselben Satz dürfen sich nicht überdecken
+        im_xml: dict[Decimal | None, list[Any]] = {}       # je Satz aufsummiert: mehrere Blöcke mit demselben Satz dürfen sich nicht überdecken
         for t in baum.xpath(s + "ram:ApplicableHeaderTradeSettlement/ram:ApplicableTradeTax", namespaces=NS):
             satz = _dez(t.findtext("ram:RateApplicablePercent", namespaces=NS))
             if satz is None and (t.findtext("ram:CategoryCode", namespaces=NS) or "").strip() == "O":
@@ -307,14 +316,14 @@ def pruefe_vorhandene(xml, erg):
             else:
                 x[0] += n_x
                 x[1] += st_x
-        je_satz = {}      # mehrere Steuertypen der Kasse mit demselben Satz (z. B. 0 %) zusammen
+        je_satz: dict[Decimal, list[Decimal]] = {}      # mehrere Steuertypen der Kasse mit demselben Satz (z. B. 0 %) zusammen
         for m in d["mwst"].values():
-            s = je_satz.setdefault(m["satz"], [Decimal(0), Decimal(0)])
-            s[0] += m.get("netto") or 0
-            s[1] += m.get("steuer") or 0
+            summe = je_satz.setdefault(m["satz"], [Decimal(0), Decimal(0)])
+            summe[0] += m.get("netto") or 0
+            summe[1] += m.get("steuer") or 0
         for satz, (n, st) in je_satz.items():
-            x = im_xml.get(satz)
-            if not x or not x[2] or x[0] != n or x[1] != st:
+            gelesen = im_xml.get(satz)
+            if not gelesen or not gelesen[2] or gelesen[0] != n or gelesen[1] != st:
                 fehler.append("Steuer %s %% in der E-Rechnung passt nicht zur PDF" % satz)
         for satz in im_xml:
             if satz not in je_satz:    # ein Steuerblock, den die PDF gar nicht kennt
@@ -331,10 +340,11 @@ def pruefe_vorhandene(xml, erg):
 
 # ---------- 2. E-Rechnung selbst erzeugen (EN 16931) ----------
 
-def _positionsnetto(positionen, mwst, raten):
+def _positionsnetto(positionen: list[dict[str, Any]], mwst: dict[str, dict[str, Any]],
+                    raten: dict[str, Decimal]) -> list[Decimal]:
     """Bruttobeträge der Kasse -> Nettobeträge je Position, die je Steuersatz exakt die Nettosumme
     der Rechnungsseite ergeben (Rundungscents werden auf die größten Positionen verteilt)."""
-    ergebnis = [None] * len(positionen)
+    ergebnis: list[Any] = [None] * len(positionen)
     for typ, m in mwst.items():
         idx = [i for i, p in enumerate(positionen) if p["typ"] == typ]
         faktor = 1 + raten[typ] / 100
@@ -350,14 +360,14 @@ def _positionsnetto(positionen, mwst, raten):
     return ergebnis
 
 
-def _menge_text(menge):
+def _menge_text(menge: Decimal) -> str:
     """Menge als xs:decimal: 10 -> "10" (nicht "1E+1"), 2.500 -> "2.5"."""
     if menge == menge.to_integral():
         return str(int(menge))
     return format(menge.normalize(), "f")
 
 
-def _sub(eltern, tag, text=None, **attr):
+def _sub(eltern: Any, tag: str, text: object = None, **attr: str) -> Any:
     from lxml import etree
     ns, name = tag.split(":")
     el = etree.SubElement(eltern, "{%s}%s" % (NS[ns], name), **attr)
@@ -366,15 +376,15 @@ def _sub(eltern, tag, text=None, **attr):
     return el
 
 
-def _datum(eltern, tag, ttmmjjjj):
+def _datum(eltern: Any, tag: str, ttmmjjjj: str) -> None:
     _sub(_sub(eltern, tag), "udt:DateTimeString", _datum_102(ttmmjjjj), format="102")
 
 
-def _betrag(x):
+def _betrag(x: Decimal) -> str:
     return "%.2f" % x
 
 
-def _vorab_fehler(erg, null_grund, null_kategorie, handelsregister):
+def _vorab_fehler(erg: dict[str, Any], null_grund: str, null_kategorie: str, handelsregister: str) -> list[str]:
     """Was schon vor dem Bauen gegen eine E-Rechnung spricht. Leere Liste = nichts."""
     d = erg.get("details")
     if not d:
@@ -401,15 +411,15 @@ def _vorab_fehler(erg, null_grund, null_kategorie, handelsregister):
     return []
 
 
-def _null_typen(d):
+def _null_typen(d: dict[str, Any]) -> list[str]:
     return [t for t in d["mwst"] if d["raten"].get(t) == 0]
 
 
-def _kategorie(d, typ, null_kategorie):
+def _kategorie(d: dict[str, Any], typ: str, null_kategorie: str) -> str:
     return null_kategorie if d["raten"].get(typ) == 0 else "S"
 
 
-def _baue_kopf(wurzel, erg):
+def _baue_kopf(wurzel: Any, erg: dict[str, Any]) -> None:
     ctx = _sub(wurzel, "rsm:ExchangedDocumentContext")
     _sub(_sub(ctx, "ram:GuidelineSpecifiedDocumentContextParameter"), "ram:ID", "urn:cen.eu:en16931:2017")
     doc = _sub(wurzel, "rsm:ExchangedDocument")
@@ -420,7 +430,7 @@ def _baue_kopf(wurzel, erg):
          "Art, Menge und Zeitpunkt der Leistung laut Lieferschein-Positionen (Beleg-Nr. je Position).")
 
 
-def _leistungstag(tag, ende):
+def _leistungstag(tag: str, ende: str) -> str:
     """Positionen tragen nur Tag.Monat. Jahr: bis zum Ende des Leistungszeitraums dieses Jahr, danach das
     Vorjahr. ende (TT.MM.JJJJ) ist ohne Zeitraum das Rechnungsdatum (keine Leistung in der Zukunft).
     ValueError, wenn es den Tag nicht gibt."""
@@ -431,7 +441,8 @@ def _leistungstag(tag, ende):
     return text
 
 
-def _baue_position(tx, nr, p, netto, tag, kategorie, satz):
+def _baue_position(tx: Any, nr: int, p: dict[str, Any], netto: Decimal, tag: str, kategorie: str,
+                   satz: Decimal) -> None:
     li = _sub(tx, "ram:IncludedSupplyChainTradeLineItem")
     dok = _sub(li, "ram:AssociatedDocumentLineDocument")
     _sub(dok, "ram:LineID", nr)
@@ -459,7 +470,7 @@ def _baue_position(tx, nr, p, netto, tag, kategorie, satz):
     _sub(_sub(abr, "ram:SpecifiedTradeSettlementLineMonetarySummation"), "ram:LineTotalAmount", _betrag(netto))
 
 
-def _ust_id_waehlen(eingestellt, gedruckt, hinweise):
+def _ust_id_waehlen(eingestellt: str, gedruckt: str, hinweise: list[str]) -> str:
     """Die Einstellung der Station gilt: Auf der Rechnung könnte auch die USt-IdNr. des Kunden stehen."""
     ust = (eingestellt or "").strip().upper().replace(" ", "")
     if not P_UST_ID.match(ust):
@@ -469,7 +480,7 @@ def _ust_id_waehlen(eingestellt, gedruckt, hinweise):
     return ust if P_UST_ID.match(ust) else ""
 
 
-def _baue_verkaeufer(ver, v, absender_mail, ust, handelsregister):
+def _baue_verkaeufer(ver: Any, v: dict[str, Any], absender_mail: str, ust: str, handelsregister: str) -> None:
     vk = _sub(ver, "ram:SellerTradeParty")
     _sub(vk, "ram:Name", v["name"])
     if handelsregister:      # BT-30 (Reihenfolge laut Schema: nach dem Namen, vor der Anschrift)
@@ -488,7 +499,7 @@ def _baue_verkaeufer(ver, v, absender_mail, ust, handelsregister):
         _sub(_sub(vk, "ram:SpecifiedTaxRegistration"), "ram:ID", v["steuernummer"], schemeID="FC")
 
 
-def _baue_kaeufer(ver, k, kunde, kundennummer):
+def _baue_kaeufer(ver: Any, k: dict[str, Any], kunde: dict[str, Any], kundennummer: str) -> None:
     kf = _sub(ver, "ram:BuyerTradeParty")
     _sub(kf, "ram:ID", kundennummer)
     _sub(kf, "ram:Name", kunde.get("name") or k["name"] or ("Kunde %s" % kundennummer))
@@ -505,7 +516,7 @@ def _baue_kaeufer(ver, k, kunde, kundennummer):
         _sub(kf, "ram:URIUniversalCommunication").append(_uri(mails[0]))
 
 
-def _baue_zahlungsweg(abr, v, hinweise):
+def _baue_zahlungsweg(abr: Any, v: dict[str, Any], hinweise: list[str]) -> None:
     zm = _sub(abr, "ram:SpecifiedTradeSettlementPaymentMeans")
     if v["lastschrift"]:
         _sub(zm, "ram:TypeCode", "59")
@@ -526,9 +537,9 @@ def _baue_zahlungsweg(abr, v, hinweise):
         hinweise.append("keine IBAN auf der Rechnung: Zahlungsart in der E-Rechnung „nicht festgelegt“")
 
 
-def _steuergruppen(d, null_kategorie):
+def _steuergruppen(d: dict[str, Any], null_kategorie: str) -> Gruppen:
     """Je Kategorie und Satz eine Zeile (mehrere 0 %-Typen der Kasse ergeben EINE Zeile "E", BR-E-01)."""
-    gruppen = {}
+    gruppen: Gruppen = {}
     for typ in sorted(d["mwst"], key=lambda t: -d["mwst"][t]["satz"]):
         m = d["mwst"][typ]
         g = gruppen.setdefault((_kategorie(d, typ, null_kategorie), m["satz"]),
@@ -538,7 +549,7 @@ def _steuergruppen(d, null_kategorie):
     return gruppen
 
 
-def _baue_steuerzeilen(abr, gruppen, null_grund):
+def _baue_steuerzeilen(abr: Any, gruppen: Gruppen, null_grund: str) -> None:
     for (kat, satz), m in gruppen.items():
         st = _sub(abr, "ram:ApplicableTradeTax")
         _sub(st, "ram:CalculatedAmount", _betrag(m["steuer"]))
@@ -551,7 +562,7 @@ def _baue_steuerzeilen(abr, gruppen, null_grund):
             _sub(st, "ram:RateApplicablePercent", "%.2f" % satz)
 
 
-def _baue_bedingungen(abr, erg, v):
+def _baue_bedingungen(abr: Any, erg: dict[str, Any], v: dict[str, Any]) -> None:
     bed = _sub(abr, "ram:SpecifiedTradePaymentTerms")
     _sub(bed, "ram:Description", v["zahlungstext"] or
          ("Zahlbar per SEPA-Lastschrift." if v["lastschrift"] else "Zahlbar ohne Abzug."))
@@ -563,7 +574,7 @@ def _baue_bedingungen(abr, erg, v):
         _sub(bed, "ram:DirectDebitMandateID", v.get("mandat") or erg["kundennummer"])
 
 
-def _baue_summen(abr, positionen_netto, netto, steuer):
+def _baue_summen(abr: Any, positionen_netto: Decimal, netto: Decimal, steuer: Decimal) -> None:
     s = _sub(abr, "ram:SpecifiedTradeSettlementHeaderMonetarySummation")
     _sub(s, "ram:LineTotalAmount", _betrag(positionen_netto))
     _sub(s, "ram:TaxBasisTotalAmount", _betrag(netto))
@@ -572,7 +583,8 @@ def _baue_summen(abr, positionen_netto, netto, steuer):
     _sub(s, "ram:DuePayableAmount", _betrag(netto + steuer))
 
 
-def _schlusspruefung(xml, zahlbetrag, positionen_netto, netto, brutto, hinweise):
+def _schlusspruefung(xml: bytes, zahlbetrag: str, positionen_netto: Decimal, netto: Decimal, brutto: Decimal,
+                     hinweise: list[str]) -> list[str]:
     """Erst die Summen, dann das Schema, zuletzt (nur wenn beides stimmt) die Geschäftsregeln der Norm."""
     import facturx
     fehler = []
@@ -591,8 +603,9 @@ def _schlusspruefung(xml, zahlbetrag, positionen_netto, netto, brutto, hinweise)
     return fehler
 
 
-def erzeuge(erg, kunde, absender_mail="", ust_id="", hinweise=None, null_grund="", null_kategorie="E",
-            handelsregister=""):
+def erzeuge(erg: dict[str, Any], kunde: dict[str, Any] | None, absender_mail: str = "", ust_id: str = "",
+            hinweise: list[str] | None = None, null_grund: str = "", null_kategorie: str = "E",
+            handelsregister: str = "") -> tuple[bytes | None, list[str]]:
     """-> (xml_bytes, fehler). Baut die E-Rechnung aus den gelesenen Details der Kassen-PDF.
     ust_id: USt-IdNr. der Station aus den Einstellungen (wenn sie nicht auf der Rechnung steht).
     hinweise: Liste, an die Hinweise angehängt werden (z. B. Warnungen der Regelprüfung).
@@ -666,7 +679,7 @@ def erzeuge(erg, kunde, absender_mail="", ust_id="", hinweise=None, null_grund="
     return (None if fehler else xml), fehler
 
 
-def kanonisch(xml):
+def kanonisch(xml: bytes) -> bytes | None:
     """XML in kanonischer Form (C14N), um zwei Fassungen inhaltlich zu vergleichen."""
     from lxml import etree
     try:
@@ -675,18 +688,18 @@ def kanonisch(xml):
         return None
 
 
-def zusammenfassung(xml):
+def zusammenfassung(xml: bytes) -> dict[str, Any] | None:
     """Die wichtigsten Angaben einer E-Rechnung zum Ansehen (Vorschau). -> dict oder None."""
     try:
         baum = sicher_parsen(bytes(xml))
     except XmlAbgelehnt:
         return None
 
-    def t(knoten, pfad):
+    def t(knoten: Any, pfad: str) -> str:
         r = knoten.xpath(pfad, namespaces=NS)
         return (r[0].text or "").strip() if r and r[0].text else ""
 
-    def datum(text):
+    def datum(text: str) -> str:
         return "%s.%s.%s" % (text[6:8], text[4:6], text[0:4]) if re.match(r"^\d{8}$", text or "") else text
 
     w = "/rsm:CrossIndustryInvoice/"
@@ -728,14 +741,14 @@ def zusammenfassung(xml):
     }
 
 
-def _uri(adresse):
+def _uri(adresse: str) -> Any:
     from lxml import etree
     el = etree.Element("{%s}URIID" % NS["ram"], schemeID="EM")
     el.text = adresse
     return el
 
 
-def einbetten(pdf_bytes, xml, titel=""):
+def einbetten(pdf_bytes: bytes, xml: bytes, titel: str = "") -> bytes:
     """E-Rechnung in die PDF einbetten (Factur-X, Dateiname factur-x.xml). -> neue PDF-Bytes."""
     import facturx
     return facturx.generate_from_binary(
@@ -744,7 +757,7 @@ def einbetten(pdf_bytes, xml, titel=""):
                       "subject": titel or "Rechnung"})
 
 
-def ohne_anhaenge(pdf_bytes):
+def ohne_anhaenge(pdf_bytes: bytes) -> bytes:
     """PDF ohne eingebettete Dateien (um eine fehlerhafte E-Rechnung zu ersetzen)."""
     import io
 
@@ -779,7 +792,7 @@ def ohne_anhaenge(pdf_bytes):
     return aus
 
 
-def lies_eingebettet(pdf_bytes):
+def lies_eingebettet(pdf_bytes: bytes) -> bytes | None:
     """-> XML-Bytes der eingebetteten E-Rechnung oder None."""
     import io
 

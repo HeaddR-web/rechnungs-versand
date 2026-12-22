@@ -11,9 +11,12 @@ Spalten (Kopfzeile in Zeile 1, Reihenfolge egal, Groß/Klein egal):
 Die Tabelle ist eine Eingabe von außen: Jede Zeile wird streng geprüft. Eine Kundennummer,
 die zweimal vorkommt, gilt für BEIDE Zeilen als ungültig, damit nie geraten wird, welche stimmt.
 """
+from __future__ import annotations
+
 import os
 import re
 import sys
+from typing import Any
 
 _HIER = os.path.dirname(os.path.abspath(__file__))
 _LIB = os.path.join(_HIER, "lib")
@@ -42,7 +45,7 @@ _KOPF = {
 }
 
 
-def mail_ok(adresse):
+def mail_ok(adresse: object) -> bool:
     # fullmatch statt match: "$" ließe sonst einen Zeilenumbruch am Ende durch
     return isinstance(adresse, str) and bool(MAIL.fullmatch(adresse)) and ".." not in adresse and len(adresse) <= 254
 
@@ -56,7 +59,7 @@ TIPPFEHLER = {
 }
 
 
-def tippfehler(adresse):
+def tippfehler(adresse: str) -> str:
     """-> Hinweistext bei typischen Vertippern in der Domain, sonst ''."""
     dom = adresse.rsplit("@", 1)[-1].lower() if "@" in adresse else ""
     if dom in TIPPFEHLER:
@@ -66,7 +69,7 @@ def tippfehler(adresse):
     return ""
 
 
-def _zelle(wert):
+def _zelle(wert: object) -> str:
     if wert is None:
         return ""
     if isinstance(wert, float) and wert == int(wert):
@@ -74,7 +77,7 @@ def _zelle(wert):
     return str(wert).strip()
 
 
-def lies_kunden(pfad):
+def lies_kunden(pfad: str) -> tuple[dict[str, dict[str, Any]], list[str]]:
     """-> (kunden, probleme).
 
     kunden: {"201": {"nr", "name", "mails": [..], "anrede", "versand": bool, "zeile"}}
@@ -100,7 +103,7 @@ def lies_kunden(pfad):
             kopf = next(zeilen)
         except StopIteration:
             return {}, ["Kundentabelle ist leer"]
-        spalte = {}
+        spalte: dict[str, int] = {}
         for i, wert in enumerate(kopf):
             art = _KOPF.get(_zelle(wert).lower())
             if art and art in spalte:
@@ -112,11 +115,12 @@ def lies_kunden(pfad):
         if fehlend:
             return {}, ["Kundentabelle: Spalte fehlt in Zeile 1: %s" % ", ".join(fehlend)]
 
-        def hole(zeile, art):
+        def hole(zeile: tuple[Any, ...], art: str) -> str:
             i = spalte.get(art)
             return _zelle(zeile[i]) if i is not None and i < len(zeile) else ""
 
-        kunden, probleme, gesehen, doppelt = {}, [], {}, set()
+        gesehen: dict[str, Any] = {}
+        kunden, probleme, doppelt = {}, [], set()
         for znr, zeile in enumerate(zeilen, 2):
             if znr > MAX_ZEILEN + 1:
                 return {}, ["Kundentabelle: mehr als %d Zeilen. Sie wird nicht benutzt, bitte kürzen." % MAX_ZEILEN]
@@ -179,7 +183,8 @@ def lies_kunden(pfad):
             pass
 
 
-def pruefe_eingabe(nr, name, mail, anrede, versand, erechnung=True):
+def pruefe_eingabe(nr: object, name: object, mail: object, anrede: object, versand: bool | str | None,
+                   erechnung: bool | str | None = True) -> tuple[dict[str, Any], list[str]]:
     """Ein Kunde aus dem Programm (nicht aus Excel). -> (werte, fehler). Dieselben Regeln wie lies_kunden.
     erechnung: False = Rechnungen dieses Kunden ohne E-Rechnung (None zählt als True)."""
     fehler = []
@@ -216,7 +221,7 @@ def pruefe_eingabe(nr, name, mail, anrede, versand, erechnung=True):
             "versand": versand is True, "erechnung": erechnung is not False}, fehler
 
 
-def _spalten(blatt):
+def _spalten(blatt: Any) -> dict[str, int]:
     kopf = next(blatt.iter_rows(min_row=1, max_row=1, values_only=True), ()) or ()
     spalte = {}
     for i, wert in enumerate(kopf):
@@ -226,7 +231,7 @@ def _spalten(blatt):
     return spalte
 
 
-def alle_zeilen(pfad):
+def alle_zeilen(pfad: str) -> list[dict[str, Any]]:
     """Alle nicht leeren Zeilen roh, für die Anzeige im Programm.
     -> [{"zeile", "nr", "name", "mail", "anrede", "versand", "problem"}], gültig laut lies_kunden."""
     kunden, probleme = lies_kunden(pfad)
@@ -242,7 +247,7 @@ def alle_zeilen(pfad):
         spalte = _spalten(blatt)
         if "nr" not in spalte:
             return []
-        def hole(z, a):
+        def hole(z: tuple[Any, ...], a: str) -> str:
             return _zelle(z[spalte[a]]) if a in spalte and spalte[a] < len(z) else ""
         aus = []
         for znr, z in enumerate(blatt.iter_rows(min_row=2, values_only=True), 2):
@@ -273,7 +278,7 @@ def alle_zeilen(pfad):
             pass
 
 
-def schreibe_zeilen(pfad, zeilen):
+def schreibe_zeilen(pfad: str, zeilen: list[dict[str, Any]]) -> None:
     """Schreibt die Kundenliste zurück nach kunden.xlsx (Blatt 1, ab Zeile 2). Anleitung und
     Formatierung der Kopfzeile bleiben. Erst in eine Nebendatei, dann tauschen.
     Eigene Zusatzspalten (z. B. Notizen, Telefon) bleiben erhalten: Jede Zeile mit "zeile"
@@ -304,7 +309,7 @@ def schreibe_zeilen(pfad, zeilen):
     if blatt.max_row >= 2:
         blatt.delete_rows(2, blatt.max_row - 1)
 
-    def setze(r, c, wert):
+    def setze(r: int, c: int, wert: object) -> Any:
         zelle = blatt.cell(row=r, column=c + 1, value=wert)
         if isinstance(wert, str) and wert.startswith("="):
             zelle.data_type = "s"      # Text bleibt Text, wird nie zur Formel
@@ -317,7 +322,7 @@ def schreibe_zeilen(pfad, zeilen):
         setze(i, spalte["anrede"], k["anrede"] or None)
         setze(i, spalte["versand"], "ja" if k["versand"] else "nein")
         setze(i, spalte["erechnung"], "nein" if k.get("erechnung") is False else "ja")
-        for c, wert in alt.get(k.get("zeile"), {}).items():
+        for c, wert in alt.get(k.get("zeile") or 0, {}).items():
             blatt.cell(row=i, column=c + 1, value=wert)
     tmp = pfad + ".neu.xlsx"
     buch.save(tmp)
@@ -331,7 +336,7 @@ def schreibe_zeilen(pfad, zeilen):
         raise
 
 
-def vorlage_anlegen(pfad):
+def vorlage_anlegen(pfad: str) -> bool:
     """Legt eine leere Kundentabelle mit Kopfzeile an. Überschreibt nie eine vorhandene."""
     if os.path.exists(pfad):
         return False

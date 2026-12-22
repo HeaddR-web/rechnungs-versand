@@ -12,6 +12,8 @@ Nie im Klartext auf die Platte, nie in Meldungen, nie an die Oberfläche.
 Die OAuth-Client-IDs kommen aus anmeldung.json neben dem Programm (vom Hersteller eingetragen).
 Fehlen sie, sind die Knöpfe ausgegraut.
 """
+from __future__ import annotations
+
 import base64
 import hashlib
 import http.server
@@ -23,8 +25,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import Any, Callable
 
-ANBIETER = {
+ANBIETER: dict[str, dict[str, Any]] = {
     "google": {
         "name": "Google",
         "auth": "https://accounts.google.com/o/oauth2/v2/auth",
@@ -53,7 +56,7 @@ class ZugangsFehler(Exception):
 
 # ---------- Windows DPAPI ----------
 
-def _dpapi(daten, schuetzen):
+def _dpapi(daten: bytes, schuetzen: bool) -> bytes:
     if os.name != "nt":
         raise ZugangsFehler("Sicheres Speichern geht nur unter Windows.")
     import ctypes
@@ -68,7 +71,7 @@ def _dpapi(daten, schuetzen):
     zusatz_roh = b"Rechnungsversand/zugang/v1"
     zusatz_puffer = ctypes.create_string_buffer(zusatz_roh, len(zusatz_roh))
     zusatz = BLOB(len(zusatz_roh), ctypes.cast(zusatz_puffer, ctypes.POINTER(ctypes.c_char)))
-    f = ctypes.windll.crypt32.CryptProtectData if schuetzen else ctypes.windll.crypt32.CryptUnprotectData
+    f = ctypes.windll.crypt32.CryptProtectData if schuetzen else ctypes.windll.crypt32.CryptUnprotectData  # type: ignore[attr-defined]  # gibt es nur unter Windows
     CRYPTPROTECT_UI_FORBIDDEN = 0x1
     if schuetzen:
         ok = f(ctypes.byref(ein), "Rechnungsversand", ctypes.byref(zusatz), None, None, CRYPTPROTECT_UI_FORBIDDEN, ctypes.byref(aus))
@@ -79,16 +82,16 @@ def _dpapi(daten, schuetzen):
     try:
         return ctypes.string_at(aus.pbData, aus.cbData)
     finally:
-        ctypes.windll.kernel32.LocalFree(aus.pbData)
+        ctypes.windll.kernel32.LocalFree(aus.pbData)  # type: ignore[attr-defined]  # gibt es nur unter Windows
 
 
 class Tresor:
     """Eine Datei, DPAPI-verschlüsselt. Inhalt: {"art", "konto", "geheim"}."""
 
-    def __init__(self, pfad):
+    def __init__(self, pfad: str) -> None:
         self.pfad = pfad
 
-    def lies(self):
+    def lies(self) -> dict[str, Any] | None:
         try:
             with open(self.pfad, "rb") as f:
                 roh = f.read(64 * 1024)
@@ -104,7 +107,7 @@ class Tresor:
             return None
         return d
 
-    def schreibe(self, art, konto, geheim, bindung=None):
+    def schreibe(self, art: str, konto: str, geheim: str, bindung: list[Any] | None = None) -> None:
         """bindung: Mailserver/Port/Benutzer, für die das Geheimnis gilt. Wird beim Benutzen verglichen,
         damit ein gemerktes Passwort nie an einen anderen (z. B. nachträglich eingetragenen) Server geht."""
         roh = _dpapi(json.dumps({"art": art, "konto": konto, "geheim": geheim, "bindung": bindung}).encode("utf-8"), True)
@@ -115,13 +118,13 @@ class Tresor:
             os.fsync(f.fileno())
         os.replace(tmp, self.pfad)
 
-    def loeschen(self):
+    def loeschen(self) -> None:
         try:
             os.remove(self.pfad)
         except FileNotFoundError:
             pass
 
-    def info(self):
+    def info(self) -> dict[str, str]:
         """Für die Oberfläche: nur Art und Konto, nie das Geheimnis."""
         d = self.lies()
         return {"art": d["art"], "konto": d.get("konto", "")} if d else {"art": "", "konto": ""}
@@ -129,7 +132,7 @@ class Tresor:
 
 # ---------- OAuth ----------
 
-def lade_konfig(ordner):
+def lade_konfig(ordner: str) -> dict[str, Any]:
     """anmeldung.json: {"google": {"client_id": "...", "client_secret": "..."}, "microsoft": {"client_id": "..."}}"""
     try:
         with open(os.path.join(ordner, "anmeldung.json"), encoding="utf-8") as f:
@@ -139,11 +142,11 @@ def lade_konfig(ordner):
         return {}
 
 
-def eingerichtet(konfig, anbieter):
+def eingerichtet(konfig: dict[str, Any], anbieter: str) -> bool:
     return bool((konfig.get(anbieter) or {}).get("client_id"))
 
 
-def _post(url, felder):
+def _post(url: str, felder: dict[str, str]) -> dict[str, Any]:
     daten = urllib.parse.urlencode(felder).encode("ascii")
     anfrage = urllib.request.Request(url, data=daten, method="POST",
                                      headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"})
@@ -161,7 +164,7 @@ def _post(url, felder):
         raise ZugangsFehler("Anmeldeserver nicht erreichbar (%s)" % type(e).__name__) from e
 
 
-def _konto_aus_id_token(id_token):
+def _konto_aus_id_token(id_token: str) -> str:
     """E-Mail-Adresse aus dem ID-Token. Signatur muss nicht geprüft werden: der Token kommt direkt
     per TLS vom Token-Endpunkt des Anbieters (nicht über den Browser)."""
     try:
@@ -175,19 +178,21 @@ def _konto_aus_id_token(id_token):
 class Anmeldung:
     """Ein laufender Browser-Login. Zustand: wartet | fertig | fehler."""
 
-    def __init__(self, anbieter, konfig, browser_oeffnen):
+    def __init__(self, anbieter: str, konfig: dict[str, Any], browser_oeffnen: Callable[[str], Any]) -> None:
         if anbieter not in ANBIETER:
             raise ZugangsFehler("Unbekannter Anbieter.")
         if not eingerichtet(konfig, anbieter):
             raise ZugangsFehler("Die Anmeldung mit %s ist in dieser Version nicht eingerichtet." % ANBIETER[anbieter]["name"])
         self.anbieter, self.cfg = anbieter, konfig[anbieter]
-        self.zustand, self.fehler, self.ergebnis = "wartet", "", None
+        self.zustand, self.fehler = "wartet", ""
+        self.ergebnis: dict[str, Any] | None = None
         self.status_lock = threading.Lock()
         self._browser = browser_oeffnen
         self._ende = time.time() + 300
-        self._code, self._code_fehler = None, None
+        self._code: str | None = None
+        self._code_fehler: str | None = None
 
-    def starten(self):
+    def starten(self) -> None:
         a = ANBIETER[self.anbieter]
         verifier = secrets.token_urlsafe(64)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode("ascii")).digest()).rstrip(b"=").decode("ascii")
@@ -202,14 +207,14 @@ class Anmeldung:
         threading.Thread(target=self._warten, args=(srv, verifier, redirect), daemon=True).start()
         self._browser(url)
 
-    def _handler(self, state):
+    def _handler(self, state: str) -> type[http.server.BaseHTTPRequestHandler]:
         anmeldung = self
 
         class H(http.server.BaseHTTPRequestHandler):
-            def log_message(self, *a):
+            def log_message(self, *a: object) -> None:
                 pass
 
-            def do_GET(self):
+            def do_GET(self) -> None:
                 q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
                 if "code" not in q and "error" not in q:
                     self.send_response(404)
@@ -231,11 +236,11 @@ class Anmeldung:
                 self.wfile.write(roh)
         return H
 
-    def _setze(self, zustand, fehler="", ergebnis=None):
+    def _setze(self, zustand: str, fehler: str = "", ergebnis: dict[str, Any] | None = None) -> None:
         with self.status_lock:
             self.zustand, self.fehler, self.ergebnis = zustand, fehler, ergebnis
 
-    def _warten(self, srv, verifier, redirect):
+    def _warten(self, srv: http.server.HTTPServer, verifier: str, redirect: str) -> None:
         try:
             while self._code is None and self._code_fehler is None and time.time() < self._ende:
                 srv.handle_request()
@@ -261,12 +266,12 @@ class Anmeldung:
         except Exception as e:  # noqa: BLE001 (Hintergrundfaden, der Fehler landet in der Anzeige)
             self._setze("fehler", "Anmeldung fehlgeschlagen (%s)" % type(e).__name__)
 
-    def stand(self):
+    def stand(self) -> dict[str, Any]:
         with self.status_lock:
             return {"anbieter": self.anbieter, "zustand": self.zustand, "fehler": self.fehler}
 
 
-def zugriffs_token(anbieter, konfig, refresh):
+def zugriffs_token(anbieter: str, konfig: dict[str, Any], refresh: str) -> tuple[str, str]:
     """Refresh-Token -> (Zugriffs-Token, ggf. neuer Refresh-Token)."""
     cfg = konfig.get(anbieter) or {}
     felder = {"client_id": cfg.get("client_id", ""), "grant_type": "refresh_token", "refresh_token": refresh}
@@ -280,5 +285,5 @@ def zugriffs_token(anbieter, konfig, refresh):
     return t["access_token"], t.get("refresh_token") or refresh
 
 
-def xoauth2(konto, token):
+def xoauth2(konto: str, token: str) -> str:
     return base64.b64encode(("user=%s\x01auth=Bearer %s\x01\x01" % (konto, token)).encode("utf-8")).decode("ascii")

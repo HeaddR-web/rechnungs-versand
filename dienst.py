@@ -23,6 +23,8 @@ Nach dem Start schreibt der Dienst nichts mehr ins Fenster (Windows hält Progra
 wenn im Fenster etwas markiert ist und sie etwas ausgeben wollen).
 Ab Python 3.9. Zusatzpakete: siehe requirements.txt.
 """
+from __future__ import annotations
+
 import configparser
 import dataclasses
 import datetime
@@ -41,7 +43,8 @@ import threading
 import time
 import urllib.parse
 import webbrowser
-from typing import Any
+from email.message import EmailMessage
+from typing import Any, Callable, Optional, Union
 
 VERSION = "1.11.4"
 GEPACKT = getattr(sys, "frozen", False)     # als Rechnungsversand.exe (PyInstaller)
@@ -70,19 +73,19 @@ KEIN_ZUGANG = ("<!doctype html><meta charset=utf-8><title>Rechnungsversand</titl
                "Symbol auf dem Desktop oder im Startmenü öffnen.</p></body>")
 SEITE = "Rechnungsversand.html"
 
-def wach_halten(an):
+def wach_halten(an: bool) -> None:
     """Windows während eines Versands nicht von selbst in den Ruhezustand gehen lassen (der Bildschirm darf aus).
     Gilt für den aufrufenden Faden."""
     if os.name != "nt":
         return
     try:
         import ctypes
-        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if an else 0x80000000)
+        ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if an else 0x80000000)  # type: ignore[attr-defined]  # gibt es nur unter Windows
     except (ImportError, AttributeError, OSError):
         pass    # nur Komfort: ohne den Aufruf kann der Rechner während des Versands einschlafen
 
 
-def ordner_dialog(ausgabe, titel="Ordner mit den Rechnungen"):
+def ordner_dialog(ausgabe: str, titel: str = "Ordner mit den Rechnungen") -> None:
     """Läuft in einem eigenen Prozess (Tk braucht den Hauptfaden). Schreibt den Pfad in die Datei ausgabe."""
     import tkinter
     from tkinter import filedialog
@@ -94,7 +97,7 @@ def ordner_dialog(ausgabe, titel="Ordner mit den Rechnungen"):
         f.write(p or "")
 
 
-def dialog_befehl(ausgabe, titel="Ordner mit den Rechnungen"):
+def dialog_befehl(ausgabe: str, titel: str = "Ordner mit den Rechnungen") -> list[str]:
     if GEPACKT:
         return [sys.executable, "--ordner-dialog", ausgabe, titel]
     return [sys.executable, os.path.abspath(__file__), "--ordner-dialog", ausgabe, titel]
@@ -163,9 +166,11 @@ handelsregister = {handelsregister}
 """
 
 
-def einstellungen_text(name="", adresse="", server="smtp.web.de", port=587, sicherheit="starttls",
-                       benutzer="", pause="3", kopie="ja", pflicht="ja", ersetzen="nein", ust_id="", null_grund="",
-                       null_kategorie="E", handelsregister="", kopie_an="", paket="0", paket_pause="5"):
+def einstellungen_text(name: str = "", adresse: str = "", server: str = "smtp.web.de", port: int = 587,
+                       sicherheit: str = "starttls", benutzer: str = "", pause: object = "3", kopie: str = "ja",
+                       pflicht: str = "ja", ersetzen: str = "nein", ust_id: str = "", null_grund: str = "",
+                       null_kategorie: str = "E", handelsregister: str = "", kopie_an: str = "",
+                       paket: object = "0", paket_pause: object = "5") -> str:
     return EINSTELLUNGEN_VORLAGE.format(name=name, adresse=adresse, server=server, port=port,
                                         sicherheit=sicherheit, benutzer=benutzer, pause=pause, kopie=kopie,
                                         pflicht=pflicht, ersetzen=ersetzen, ust_id=ust_id, null_grund=null_grund,
@@ -176,7 +181,7 @@ def einstellungen_text(name="", adresse="", server="smtp.web.de", port=587, sich
 MAX_KOPIE_AN = 3
 
 
-def pruefe_kopie_an(text):
+def pruefe_kopie_an(text: object) -> tuple[list[str], str]:
     """Zusätzliche Kopie-Adressen. -> (Liste gültiger Adressen, Fehler oder '')."""
     if not isinstance(text, str):
         return [], "Angaben ungültig."
@@ -191,7 +196,7 @@ def pruefe_kopie_an(text):
     return adressen, ""
 
 
-def kopie_empfaenger(e, empfaenger):
+def kopie_empfaenger(e: dict[str, Any], empfaenger: list[str]) -> list[str]:
     """Blindkopien einer Rechnungsmail: eigene Adresse (wenn eingeschaltet) und die festen Kopie-Adressen –
     ohne Doppelte und ohne Adressen, die ohnehin Empfänger sind."""
     schon = {a.lower() for a in empfaenger}
@@ -203,7 +208,7 @@ def kopie_empfaenger(e, empfaenger):
     return aus
 
 
-def lies_vorgabe():
+def lies_vorgabe() -> dict[str, str]:
     """Für wen diese Ausgabe gebaut wurde (vorgabe.json neben dem Programmcode, siehe skripte\\paket-bauen.ps1)."""
     try:
         with open(os.path.join(ORDNER, "vorgabe.json"), encoding="utf-8-sig") as f:
@@ -214,7 +219,7 @@ def lies_vorgabe():
     return {"station": "" if re.search("[\\x00-\\x1f\\x7f\"]", station) else station}
 
 
-def einst_text_aus(e, **neu):
+def einst_text_aus(e: dict[str, Any], **neu: Any) -> str:
     """einstellungen.ini-Text aus dem aktuellen Stand e, einzelne Werte überschrieben."""
     w = dict(name=e["name"], adresse=e["adresse"], server=e["server"], port=e["port"], sicherheit=e["sicherheit"],
              benutzer="" if e["benutzer"] in ("", e["adresse"]) else e["benutzer"], pause="%g" % e["pause"],
@@ -226,7 +231,7 @@ def einst_text_aus(e, **neu):
     return einstellungen_text(**w)
 
 
-def zugangs_bindung(art, e):
+def zugangs_bindung(art: str, e: dict[str, Any]) -> list[Any] | None:
     """Wofür ein gemerkter Zugang gilt. Passwort: Server, Port, Benutzer. Microsoft (Token per SMTP): Server, Port.
     Google läuft über die Gmail-Schnittstelle, dort gibt es keinen einstellbaren Server."""
     if art == "passwort":
@@ -236,7 +241,7 @@ def zugangs_bindung(art, e):
     return None
 
 
-def pruefe_null_grund(text):
+def pruefe_null_grund(text: object) -> tuple[str, str]:
     """Befreiungsgrund für 0 %-Positionen. -> (bereinigter Text, Fehler oder '')."""
     text = text.strip() if isinstance(text, str) else ""
     if len(text) > 200:
@@ -246,22 +251,26 @@ def pruefe_null_grund(text):
     return text, ""
 
 
-def eigene_dateien():
+def eigene_dateien() -> str:
     """Ordner "Dokumente" des Benutzers (auch wenn er in OneDrive liegt)."""
     if os.name == "nt":
         try:
             import ctypes
             from ctypes import wintypes
             puffer = ctypes.create_unicode_buffer(wintypes.MAX_PATH)
-            if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, puffer) == 0 and puffer.value:
+            shell32 = ctypes.windll.shell32  # type: ignore[attr-defined]  # gibt es nur unter Windows
+            if shell32.SHGetFolderPathW(None, 5, None, 0, puffer) == 0 and puffer.value:
                 return puffer.value
         except (ImportError, AttributeError, OSError, ValueError):
             pass    # dann der übliche Ort unten
     return os.path.join(os.path.expanduser("~"), "Documents")
 
 
+Mailweg = Union[versand.Sender, versand.GmailSender]
+
+
 class Fehler(Exception):
-    def __init__(self, status, text):
+    def __init__(self, status: int, text: str) -> None:
         Exception.__init__(self, text)
         self.status, self.text = status, text
 
@@ -288,17 +297,17 @@ class Versandlauf:
     fehl_folge: int = 0         # Ablehnungen hintereinander
 
 
-def jetzt():
+def jetzt() -> str:
     return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
-def verlauf_id(z):
+def verlauf_id(z: dict[str, Any]) -> str:
     """Kennung eines Verlaufseintrags (Zeile des Versandprotokolls) für die Oberfläche."""
     return hashlib.sha256(("%s\0%s\0%s" % (z["rechnungsnummer"], z["rechnungsdatum"], z["sha256"]))
                           .encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
-def projekt_name(name):
+def projekt_name(name: object) -> str:
     """Name eines Projekts (zugleich Ordnername beim Anlegen). -> bereinigter Name, wirft Fehler(400)."""
     if not isinstance(name, str):
         raise Fehler(400, "Bitte einen Namen eingeben.")
@@ -313,16 +322,16 @@ def projekt_name(name):
     return name
 
 
-def _pfad_gleich(a, b):
+def _pfad_gleich(a: str, b: str) -> bool:
     return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
 
 
-def archiv_stamm(name):
+def archiv_stamm(name: str) -> str:
     """Dateiname (ohne .pdf), unter dem eine gesendete PDF im Archiv liegt."""
     return re.sub(r"[^A-Za-z0-9ÄÖÜäöüß._ -]", "_", os.path.splitext(name)[0]).strip(" .")[:110] or "rechnung"
 
 
-def atomar_schreiben(ziel, roh):
+def atomar_schreiben(ziel: str, roh: bytes) -> None:
     tmp = "%s.tmp-%s" % (ziel, secrets.token_hex(4))
     with open(tmp, "wb") as f:
         f.write(roh)
@@ -331,9 +340,9 @@ def atomar_schreiben(ziel, roh):
     os.replace(tmp, ziel)
 
 
-def lies_einstellungen(pfad):
+def lies_einstellungen(pfad: str) -> tuple[dict[str, Any], list[str]]:
     """-> (einst, fehlerliste). einst ist immer vollständig, bei Fehlern mit Vorgaben."""
-    e = {"name": "", "adresse": "", "server": "smtp.web.de", "port": 587, "sicherheit": "starttls",
+    e: dict[str, Any] = {"name": "", "adresse": "", "server": "smtp.web.de", "port": 587, "sicherheit": "starttls",
          "benutzer": "", "pause": 3.0, "kopie": True, "erechnung": True, "kasse_ersetzen": False, "ust_id": "",
          "null_grund": "", "null_kategorie": "E", "handelsregister": "", "kopie_an": [], "paket": 0, "paket_pause": 5}
     fehler = []
@@ -351,7 +360,7 @@ def lies_einstellungen(pfad):
             cp.read_file(f)
     except (OSError, UnicodeDecodeError, configparser.Error) as ex:
         return e, ["einstellungen.ini ist nicht lesbar (%s)" % type(ex).__name__]
-    def hole(s, k, d=""):
+    def hole(s: str, k: str, d: str = "") -> str:
         return cp.get(s, k, fallback=d).strip()
     e["name"] = hole("absender", "name")[:120]
     e["adresse"] = hole("absender", "adresse")
@@ -429,19 +438,19 @@ NAME_FUELLWORTE = {"gmbh", "mbh", "ag", "kg", "kgaa", "ohg", "gbr", "ug", "se", 
                    "das", "von", "vom"}
 
 
-def _name_normal(text):
+def _name_normal(text: str) -> str:
     text = (text or "").casefold()
     for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
         text = text.replace(a, b)
     return text
 
 
-def name_worte(name):
+def name_worte(name: str) -> list[str]:
     """Kennzeichnende Wörter eines Firmennamens (ohne Rechtsform und Füllwörter)."""
     return [w for w in re.split(r"[^0-9a-z]+", _name_normal(name)) if len(w) >= 2 and w not in NAME_FUELLWORTE]
 
 
-def plausibel(erg):
+def plausibel(erg: dict[str, Any]) -> list[str]:
     """Hinweise auf typische Bedienfehler (alter Ordner, falscher Monat, Nullrechnung)."""
     h = []
     try:
@@ -464,7 +473,7 @@ def plausibel(erg):
 class Kern:
     """Der ganze Zustand des Programms. Alle Zugriffe über self.schloss."""
 
-    def __init__(self, daten, einst_pfad, kunden_pfad, start_ordner=""):
+    def __init__(self, daten: str, einst_pfad: str, kunden_pfad: str, start_ordner: str = "") -> None:
         self.daten, self.einst_pfad, self.kunden_pfad = daten, einst_pfad, kunden_pfad
         self.schloss = threading.RLock()
         self.dialog_schloss = threading.Lock()
@@ -472,19 +481,19 @@ class Kern:
         self.protokoll = versand.Protokoll(os.path.join(daten, "versandprotokoll.csv"))
         self.mailtext_pfad = os.path.join(daten, "mailtext.json")
         self.anpassungen_pfad = os.path.join(daten, "mailanpassungen.json")   # Betreff/Text je Rechnung
-        self._anp = {}
+        self._anp: dict[str, Any] = {}
         self.ohne_pfad = os.path.join(daten, "ohne-erechnung.json")   # bestätigte Ausnahmen je Rechnung (PDF)
-        self._ohne = {}
+        self._ohne: dict[str, Any] = {}
         self.zustand_pfad = os.path.join(daten, "zustand.json")
         self.ordner = ""
-        self.rechnungen = []          # öffentliche Sicht, Reihenfolge wie im Ordner
-        self.intern = {}              # id -> alles, was zum Senden gebraucht wird
-        self.kunden_probleme = []
+        self.rechnungen: list[dict[str, Any]] = []          # öffentliche Sicht, Reihenfolge wie im Ordner
+        self.intern: dict[str, dict[str, Any]] = {}              # id -> alles, was zum Senden gebraucht wird
+        self.kunden_probleme: list[str] = []
         self.kunden_anzahl = 0
         self.eingelesen = ""
         self.lese_fehler = ""
-        self.lauf = {"aktiv": False, "test": False, "gesamt": 0, "erledigt": 0,
-                     "ergebnisse": [], "fehler": "", "ende": ""}
+        self.lauf: dict[str, Any] = {"aktiv": False, "test": False, "gesamt": 0, "erledigt": 0,
+                                     "ergebnisse": [], "fehler": "", "ende": ""}
         self.abbruch = threading.Event()
         if start_ordner:
             self.ordner = start_ordner
@@ -496,7 +505,7 @@ class Kern:
                     self.ordner = o
             except (OSError, ValueError, AttributeError):
                 pass
-        self.kunden_liste = []
+        self.kunden_liste: list[dict[str, Any]] = []
         self.projekt_kopiert = 0      # so viele PDFs hat das letzte „Neues Projekt“ mitgenommen
         self.ordner_hinweis = ""
         self.letzter_kontakt = time.time()
@@ -504,9 +513,10 @@ class Kern:
         self.tresor = zugang.Tresor(os.path.join(daten, "zugang.dat"))
         self._zugang()                # ein Passwort aus einer älteren Version wird gelöscht (seit 1.11.3)
         self.oauth_konfig = zugang.lade_konfig(ORDNER)
-        self.anmeldung = None
+        self.anmeldung: zugang.Anmeldung | None = None
+        self.anmeldung_meldung = ""
         self.letzte_meldung = 0.0
-        self.sicherer = None          # automatische doppelte Sicherung (nur lokale Version, siehe main)
+        self.sicherer: sicherungen.Sicherung | None = None          # automatische doppelte Sicherung (nur lokale Version, siehe main)
         self.gefuehrt = False         # geführte Einrichtung anbieten (nur lokale Version, siehe main)
         self.beendet = False          # das Programm fährt gerade herunter: keinen Versand mehr beginnen
         self.vorgabe = lies_vorgabe()
@@ -517,13 +527,13 @@ class Kern:
 
     # ----- Kunden im Programm -----
 
-    def _kunden_neu(self):
+    def _kunden_neu(self) -> dict[str, dict[str, Any]]:
         kunden, probleme = kundentabelle.lies_kunden(self.kunden_pfad)
         self.kunden_probleme, self.kunden_anzahl = probleme, len(kunden)
         self.kunden_liste = kundentabelle.alle_zeilen(self.kunden_pfad)
         return kunden
 
-    def kunde_speichern(self, zeile, alt_nr, daten, vorher=None):
+    def kunde_speichern(self, zeile: int | None, alt_nr: Any, daten: Any, vorher: Any = None) -> None:
         """zeile=None: neuer Kunde. Sonst die Zeile aus der Liste, alt_nr muss noch dort stehen.
         vorher: die Zeile, wie das Fenster sie gezeigt hat (Schutz vor veralteten Fenstern)."""
         with self.schloss:
@@ -554,7 +564,7 @@ class Kern:
                 neu[ziel] = werte
             self._kunden_schreiben(neu)
 
-    def kunde_loeschen(self, zeile, alt_nr, vorher=None):
+    def kunde_loeschen(self, zeile: int | None, alt_nr: Any, vorher: Any = None) -> None:
         with self.schloss:
             if self.lauf["aktiv"]:
                 raise Fehler(409, "Gerade läuft ein Versand. Bitte warten.")
@@ -565,7 +575,7 @@ class Kern:
             self._unveraendert_seit(next(k for k in liste if k["zeile"] == zeile and k["nr"] == alt_nr), vorher)
             self._kunden_schreiben(rest)
 
-    def _kundenliste_zum_schreiben(self):
+    def _kundenliste_zum_schreiben(self) -> list[dict[str, Any]]:
         """Aktuelle Zeilen der Kundentabelle – aber nur, wenn die Tabelle als Ganzes lesbar ist. Sonst würde
         das Speichern eines einzelnen Kunden (z. B. nach umbenannter Kopfzeile) alle anderen Zeilen löschen."""
         _kunden, probleme = kundentabelle.lies_kunden(self.kunden_pfad)
@@ -577,7 +587,7 @@ class Kern:
         return kundentabelle.alle_zeilen(self.kunden_pfad)
 
     @staticmethod
-    def _unveraendert_seit(aktuell, vorher):
+    def _unveraendert_seit(aktuell: dict[str, Any], vorher: Any) -> None:
         """Ein Fenster mit veraltetem Stand darf eine inzwischen geänderte Zeile nicht überschreiben (sonst käme
         z. B. eine schon korrigierte Mail-Adresse zurück). vorher = Zeile, wie das Fenster sie angezeigt hat."""
         if not isinstance(vorher, dict):
@@ -587,7 +597,7 @@ class Kern:
                 raise Fehler(409, "Dieser Kunde wurde inzwischen geändert (z. B. in Excel oder in einem anderen "
                                   "Fenster). Bitte die Seite neu laden und die Änderung noch einmal machen.")
 
-    def _kunden_schreiben(self, zeilen):
+    def _kunden_schreiben(self, zeilen: list[dict[str, Any]]) -> None:
         # Bedienfehler "versehentlich gelöscht/überschrieben": vorher eine Kopie ablegen (die letzten 30)
         try:
             if os.path.exists(self.kunden_pfad):
@@ -612,8 +622,8 @@ class Kern:
 
     # ----- Einstellungen im Programm -----
 
-    def erechnung_speichern(self, pflicht, ersetzen, ust_id=None, null_grund=None, null_kategorie=None,
-                            handelsregister=None):
+    def erechnung_speichern(self, pflicht: Any, ersetzen: Any, ust_id: Any = None, null_grund: Any = None,
+                            null_kategorie: Any = None, handelsregister: Any = None) -> None:
         """Einstellungen der E-Rechnung. None = Wert bleibt, wie er ist."""
         with self.schloss:
             if self.lauf["aktiv"]:
@@ -652,8 +662,9 @@ class Kern:
             except Fehler as ex:
                 self.lese_fehler = ex.text
 
-    def einstellungen_speichern(self, name, adresse, kopie, server=None, port=None, sicherheit=None, kopie_an=None,
-                               paket=None, paket_pause=None):
+    def einstellungen_speichern(self, name: Any, adresse: Any, kopie: Any, server: Any = None, port: Any = None,
+                                sicherheit: Any = None, kopie_an: Any = None, paket: Any = None,
+                                paket_pause: Any = None) -> None:
         """kopie_an: zusätzliche Kopie-Adresse(n) als Text; paket/paket_pause: schonender Versand. None = bleibt, wie es ist."""
         with self.schloss:
             if self.lauf["aktiv"]:
@@ -714,7 +725,7 @@ class Kern:
 
     # ----- Mailtext -----
 
-    def mailtext(self):
+    def mailtext(self) -> dict[str, Any]:
         try:
             with open(self.mailtext_pfad, encoding="utf-8") as f:
                 m = json.load(f)
@@ -727,7 +738,7 @@ class Kern:
         return {"betreff": versand.VORSCHLAG_BETREFF, "text": versand.VORSCHLAG_TEXT,
                 "freigegeben": False, "gespeichert": ""}
 
-    def mailtext_speichern(self, betreff, text):
+    def mailtext_speichern(self, betreff: Any, text: Any) -> None:
         with self.schloss:
             if self.lauf["aktiv"]:
                 raise Fehler(409, "Gerade läuft ein Versand. Bitte warten.")
@@ -741,7 +752,7 @@ class Kern:
 
     # ----- Einzelne Mail anpassen (gilt nur für diese eine Rechnung) -----
 
-    def _anpassungen(self):
+    def _anpassungen(self) -> dict[str, Any]:
         """{sha256 der PDF: {"betreff", "text", "rechnungsnummer", "zeit"}} – nur gültige Einträge."""
         try:
             with open(self.anpassungen_pfad, encoding="utf-8") as f:
@@ -753,7 +764,7 @@ class Kern:
         return {k: v for k, v in roh.items() if isinstance(k, str) and isinstance(v, dict)
                 and not versand.pruefe_vorlage(v.get("betreff"), v.get("text"))}
 
-    def mail_anpassen(self, kennung, betreff, text):
+    def mail_anpassen(self, kennung: Any, betreff: Any, text: Any) -> None:
         """Betreff und Text für genau diese Rechnung festlegen. betreff=text=None: zurück zum Standardtext.
         Empfänger bleiben bewusst aus der Kundenliste (Schutz vor dem falschen Empfänger)."""
         with self.schloss:
@@ -780,7 +791,7 @@ class Kern:
 
     # ----- Ausnahme: einzelne Rechnung ohne E-Rechnung senden -----
 
-    def _ausnahmen_ohne(self):
+    def _ausnahmen_ohne(self) -> dict[str, Any]:
         """{sha256 der PDF: {"rechnungsnummer", "kundennummer", "zeit"}}"""
         try:
             with open(self.ohne_pfad, encoding="utf-8") as f:
@@ -789,7 +800,7 @@ class Kern:
             return {}
         return {k: v for k, v in roh.items() if isinstance(k, str) and isinstance(v, dict)} if isinstance(roh, dict) else {}
 
-    def ohne_erechnung_setzen(self, kennung, an):
+    def ohne_erechnung_setzen(self, kennung: Any, an: Any) -> None:
         """Diese eine Rechnung als normale PDF ohne E-Rechnung senden (an=True) oder die Ausnahme aufheben.
         Nur möglich, wenn die E-Rechnung der EINZIGE Grund ist, dass sie unter "Erst klären" steht.
         Gilt für genau diese PDF (Prüfsumme): eine geänderte Datei braucht eine neue Bestätigung."""
@@ -817,7 +828,8 @@ class Kern:
             except Fehler as ex:
                 self.lese_fehler = ex.text
 
-    def _vorlage_fuer(self, erg, standard, anpassungen):
+    def _vorlage_fuer(self, erg: dict[str, Any], standard: dict[str, str],
+                      anpassungen: dict[str, Any]) -> tuple[str, str, bool]:
         """-> (betreff, text, angepasst) für diese Rechnung: eigene Fassung oder der Standard-Mailtext."""
         a = anpassungen.get(erg.get("sha256") or "")
         if a:
@@ -826,7 +838,7 @@ class Kern:
 
     # ----- Ordner und Einlesen -----
 
-    def _dialog(self, titel):
+    def _dialog(self, titel: str) -> str:
         """Ordner-Auswahl in eigenem Prozess. -> Pfad oder ''."""
         ausgabe = os.path.join(self.daten, ".ordnerwahl-%s.txt" % secrets.token_hex(4))
         try:
@@ -844,25 +856,25 @@ class Kern:
             except OSError:
                 pass
 
-    def ordner_oeffnen(self, was):
+    def ordner_oeffnen(self, was: Any) -> None:
         if was == "rechnungen":       # der Ordner des aktuellen Projekts – nie anlegen (kann ein Stick sein)
             ziel = self.ordner
             if not ziel or not os.path.isdir(ziel):
                 raise Fehler(400, "Der Rechnungsordner ist gerade nicht erreichbar.")
         else:
-            ziel = {"daten": self.daten, "archiv": os.path.join(self.daten, "archiv")}.get(was)
+            ziel = {"daten": self.daten, "archiv": os.path.join(self.daten, "archiv")}.get(was, "")
             if not ziel:
                 raise Fehler(400, "Unbekannter Ordner.")
             os.makedirs(ziel, exist_ok=True)
         try:
             if os.name == "nt":
-                os.startfile(ziel)  # fester Pfad, kein Wert aus der Anfrage
+                os.startfile(ziel)  # type: ignore[attr-defined]  # fester Pfad, kein Wert aus der Anfrage
             else:
                 subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", ziel])
         except OSError as e:
             raise Fehler(500, "Ordner ließ sich nicht öffnen (%s)" % (e.strerror or "Fehler")) from e
 
-    def sicherung(self):
+    def sicherung(self) -> str:
         """Alle Daten (Kunden, Einstellungen, Protokoll, Archiv) als ZIP in einen gewählten Ordner."""
         import zipfile
         if not self.dialog_schloss.acquire(blocking=False):
@@ -903,7 +915,7 @@ class Kern:
         finally:
             self.dialog_schloss.release()
 
-    def _zustand(self):
+    def _zustand(self) -> dict[str, Any]:
         try:
             with open(self.zustand_pfad, encoding="utf-8") as f:
                 z = json.load(f)
@@ -911,7 +923,7 @@ class Kern:
         except (OSError, ValueError):
             return {}
 
-    def _zustand_setzen(self, schluessel, wert):
+    def _zustand_setzen(self, schluessel: str, wert: object) -> None:
         with self.schloss:
             z = self._zustand()
             z[schluessel] = wert
@@ -922,7 +934,7 @@ class Kern:
 
     # ----- Automatische doppelte Sicherung -----
 
-    def sicherung_ort(self):
+    def sicherung_ort(self) -> bool:
         """Zweiten Sicherungsort auswählen lassen. -> gewählt?"""
         if self.sicherer is None:
             raise Fehler(400, "Die automatische Sicherung ist hier nicht verfügbar.")
@@ -940,7 +952,7 @@ class Kern:
         finally:
             self.dialog_schloss.release()
 
-    def sicherung_jetzt(self):
+    def sicherung_jetzt(self) -> bool:
         if self.sicherer is None:
             raise Fehler(400, "Die automatische Sicherung ist hier nicht verfügbar.")
         if self.lauf["aktiv"]:
@@ -951,7 +963,7 @@ class Kern:
 
     EINRICHTUNG_SCHRITTE = 7
 
-    def einrichtung_stand(self):
+    def einrichtung_stand(self) -> dict[str, Any] | None:
         """None = keine geführte Einrichtung (Web). Sonst {"fertig", "schritt"}. Wer schon eingerichtet ist
         (Absender und Mailtext vorhanden, aber noch kein Eintrag: ältere Version), gilt als fertig."""
         if not self.gefuehrt:
@@ -964,7 +976,7 @@ class Kern:
             schritt = 0
         return {"fertig": z.get("fertig") is True, "schritt": schritt}
 
-    def einrichtung_setzen(self, schritt, fertig):
+    def einrichtung_setzen(self, schritt: Any, fertig: Any) -> None:
         if not self.gefuehrt:
             raise Fehler(400, "Die Einrichtung ist hier nicht verfügbar.")
         if not isinstance(schritt, int) or isinstance(schritt, bool) or not 0 <= schritt < self.EINRICHTUNG_SCHRITTE \
@@ -974,7 +986,7 @@ class Kern:
             raise Fehler(400, "Es fehlen noch Angaben: Absender oder Mailtext.")
         self._zustand_setzen("einrichtung", {"schritt": schritt, "fertig": fertig})
 
-    def ordner_waehlen(self):
+    def ordner_waehlen(self) -> bool:
         if not self.dialog_schloss.acquire(blocking=False):
             raise Fehler(409, "Das Auswahlfenster ist schon offen (evtl. hinter dem Browser).")
         try:
@@ -1002,16 +1014,16 @@ class Kern:
 
     # ----- Projekte: mehrere Rechnungsordner, zwischen denen umgeschaltet wird -----
 
-    def projekt_basis(self):
+    def projekt_basis(self) -> str:
         """Hier legt „Neues Projekt“ die Ordner an: neben dem Datenordner, nicht darin (die Sicherung
         packt den Datenordner – Rechnungs-PDFs gehören dort nicht hinein)."""
         eltern, name = os.path.split(os.path.abspath(self.daten).rstrip("\\/"))
         return os.path.join(eltern, "Rechnungen" if name.lower() == "daten" else name + "-Rechnungen")
 
-    def _projekte(self):
+    def _projekte(self) -> list[dict[str, Any]]:
         """Gemerkte Projekte [{name, pfad}]. Der gerade benutzte Ordner gehört immer dazu."""
         roh = self._zustand().get("projekte")
-        liste = []
+        liste: list[dict[str, str]] = []
         for p in roh if isinstance(roh, list) else []:
             if not isinstance(p, dict):
                 continue
@@ -1027,7 +1039,7 @@ class Kern:
         return liste
 
     @staticmethod
-    def _freier_name(liste, wunsch):
+    def _freier_name(liste: list[dict[str, Any]], wunsch: str) -> str:
         wunsch = " ".join(str(wunsch).split())[:54] or "Rechnungen"
         namen = {p["name"].lower() for p in liste}
         name, n = wunsch, 2
@@ -1035,14 +1047,14 @@ class Kern:
             name, n = "%s (%d)" % (wunsch, n), n + 1
         return name
 
-    def _projekt_finden(self, liste, pfad):
+    def _projekt_finden(self, liste: list[dict[str, Any]], pfad: Any) -> int:
         if isinstance(pfad, str) and pfad:
             for i, p in enumerate(liste):
                 if _pfad_gleich(p["pfad"], pfad):
                     return i
         raise Fehler(404, "Dieses Projekt gibt es nicht mehr. Bitte das Fenster neu laden.")
 
-    def _projekt_setzen(self, liste, pfad):
+    def _projekt_setzen(self, liste: list[dict[str, Any]], pfad: str) -> None:
         """Liste merken, auf pfad umschalten ('' = keiner) und neu einlesen. Nur unter self.schloss."""
         self.ordner = pfad
         self.ordner_hinweis = ""
@@ -1054,7 +1066,7 @@ class Kern:
             self.rechnungen, self.intern = [], {}
             self.lese_fehler = e.text
 
-    def _pdfs_kopieren(self, quelle, ziel):
+    def _pdfs_kopieren(self, quelle: str, ziel: str) -> int:
         """Kopiert die PDFs aus quelle nach ziel. Überschreibt nie, löscht nie; die Originale bleiben liegen.
         Geht etwas schief, werden nur die in diesem Aufruf angelegten Kopien wieder entfernt. -> Anzahl"""
         try:
@@ -1082,7 +1094,7 @@ class Kern:
             raise Fehler(500, "Die PDFs ließen sich nicht kopieren (%s). Es wurde nichts kopiert." % (e.strerror or type(e).__name__)) from e
         return len(neu)
 
-    def projekt_anlegen(self, name, mitnehmen=False):
+    def projekt_anlegen(self, name: Any, mitnehmen: bool = False) -> str:
         """Neues Projekt: legt einen Ordner an und schaltet darauf um. mitnehmen=True kopiert die PDFs des
         bisherigen Ordners hinein (Kopie – der bisherige Ordner bleibt, wie er ist). -> Pfad"""
         with self.schloss:
@@ -1106,7 +1118,7 @@ class Kern:
             self._projekt_setzen(liste, pfad)
             return pfad
 
-    def projekt_waehlen(self, pfad):
+    def projekt_waehlen(self, pfad: Any) -> None:
         """Auf ein gemerktes Projekt umschalten. Nur Pfade aus der eigenen Liste – nie ein frei genannter."""
         with self.schloss:
             if self.lauf["aktiv"]:
@@ -1117,7 +1129,7 @@ class Kern:
                 raise Fehler(400, "Der Ordner von „%s“ ist gerade nicht erreichbar. Steckt der Stick?" % p["name"])
             self._projekt_setzen(liste, p["pfad"])
 
-    def projekt_umbenennen(self, pfad, name):
+    def projekt_umbenennen(self, pfad: Any, name: Any) -> None:
         """Ändert nur den Namen in der Liste, nicht den Ordner auf der Festplatte."""
         with self.schloss:
             name = projekt_name(name)
@@ -1128,7 +1140,7 @@ class Kern:
             liste[i]["name"] = name
             self._zustand_setzen("projekte", liste)
 
-    def projekt_entfernen(self, pfad):
+    def projekt_entfernen(self, pfad: Any) -> None:
         """Nimmt das Projekt aus der Liste. Der Ordner und seine PDFs bleiben unberührt."""
         with self.schloss:
             if self.lauf["aktiv"]:
@@ -1142,7 +1154,7 @@ class Kern:
             else:
                 self._zustand_setzen("projekte", liste)
 
-    def _dateien(self):
+    def _dateien(self) -> list[str]:
         try:
             namen = sorted(os.listdir(self.ordner), key=lambda n: n.lower())
         except OSError as e:
@@ -1152,7 +1164,8 @@ class Kern:
             raise Fehler(400, "Im Ordner liegen mehr als %d PDFs. Bitte je Monat einen Ordner." % MAX_DATEIEN)
         return pdfs
 
-    def _bewerte(self, name, erg, kunden, staende):
+    def _bewerte(self, name: str, erg: dict[str, Any], kunden: dict[str, dict[str, Any]],
+                 staende: versand.Staende) -> tuple[dict[str, Any], dict[str, Any]]:
         """Leser-Ergebnis + Kundentabelle + Protokoll -> (öffentlich, intern)."""
         fehler, hinweise = list(erg["fehler"]), list(erg["hinweise"])
         kunde = kunden.get(erg["kundennummer"]) if erg["kundennummer"] else None
@@ -1217,15 +1230,15 @@ class Kern:
             try:
                 prot_status, prot_zeile = self.protokoll.stand_von(
                     erg["rechnungsnummer"], erg["datum"], erg["sha256"], staende)
-            except RuntimeError as e:
-                fehler.append(str(e))
+            except RuntimeError as ex:
+                fehler.append(str(ex))
         if fehler:
             status = "klaeren"
         elif prot_status in versand.BLOCKIERT:
             status = prot_status
         else:
             status = "bereit"
-            if prot_status == "fehlgeschlagen":
+            if prot_status == "fehlgeschlagen" and prot_zeile:
                 hinweise.append("letzter Versuch am %s fehlgeschlagen: %s"
                                 % (prot_zeile["zeit"], prot_zeile["meldung"] or "ohne Meldung"))
         # In der Kennung steckt auch, an wen es geht und mit welchen Einstellungen. Ändern sich Kundentabelle,
@@ -1264,12 +1277,13 @@ class Kern:
         return oeffentlich, {"name": name, "erg": erg, "kunde": kunde, "status": status, "lesbar": lesbar,
                              "xml_neu": xml_neu, "ohne_er": ohne, "ohne_grund": ohne_grund}
 
-    def _null_optionen(self):
+    def _null_optionen(self) -> dict[str, str]:
         e = self.einst
         return {"null_grund": e["null_grund"], "null_kategorie": e["null_kategorie"],
                 "handelsregister": e["handelsregister"]}
 
-    def _erechnung(self, erg, kunde):
+    def _erechnung(self, erg: dict[str, Any],
+                   kunde: dict[str, Any] | None) -> tuple[bytes | None, dict[str, Any], list[str]]:
         """-> (xml_zum_einbetten oder None, {"art","profil","hinweise"}, fehler)."""
         er = {"art": "", "profil": "", "hinweise": []}
         if erg.get("xml_vorhanden"):
@@ -1282,7 +1296,7 @@ class Kern:
                 er["art"], er["hinweise"] = "vorhanden", h
                 return None, er, []
             if self.einst["kasse_ersetzen"] and erg.get("details"):
-                h2 = []
+                h2: list[str] = []
                 xml, f2 = erechnung.erzeuge(erg, kunde, self.einst["adresse"], self.einst["ust_id"], h2,
                                             **self._null_optionen())
                 if xml:
@@ -1307,13 +1321,13 @@ class Kern:
             return xml, er, []
         return None, er, ["Keine E-Rechnung möglich: " + "; ".join(f)]
 
-    def einlesen(self):
+    def einlesen(self) -> None:
         with self.schloss:
             if self.lauf["aktiv"]:
                 raise Fehler(409, "Gerade läuft ein Versand. Bitte warten.")
             self._einlesen()
 
-    def _einlesen(self):
+    def _einlesen(self) -> None:
         self.lese_fehler = ""
         self._anp = self._anpassungen()
         self._ohne = self._ausnahmen_ohne()
@@ -1323,7 +1337,7 @@ class Kern:
         if not self.ordner:
             return
         ergebnisse = [(n, rechnung_lesen.lies_rechnung(os.path.join(self.ordner, n))) for n in self._dateien()]
-        je_nummer = {}
+        je_nummer: dict[Any, Any] = {}
         for n, erg in ergebnisse:
             if erg["rechnungsnummer"] and erg["datum"]:
                 je_nummer.setdefault((erg["rechnungsnummer"], erg["datum"]), []).append(n)
@@ -1346,7 +1360,7 @@ class Kern:
             self.intern[o["id"]] = i
         self.ordner_hinweis = self._ordner_pruefen()
 
-    def _ordner_pruefen(self):
+    def _ordner_pruefen(self) -> str:
         """Typischer Bedienfehler: falscher Ordner (USB-Stick-Hauptordner, Downloads, Desktop)."""
         if not self.rechnungen:
             unter = []
@@ -1376,7 +1390,7 @@ class Kern:
 
     # ----- Zugang zum Postfach -----
 
-    def _zugang(self):
+    def _zugang(self) -> dict[str, Any] | None:
         """Gespeicherte Anmeldung (nur Google/Microsoft) oder None.
         Seit 1.11.3 wird kein Passwort mehr gespeichert: Ein Passwort, das eine ältere Version gemerkt hat,
         wird hier gelöscht und nie benutzt."""
@@ -1389,11 +1403,11 @@ class Kern:
             return None
         return z
 
-    def _zugang_da(self):
+    def _zugang_da(self) -> bool:
         """Gibt es einen gespeicherten Zugang? (Web-Version überschreibt: Microsoft-Anmeldung der Sitzung)"""
         return bool(self._zugang())
 
-    def _sender(self, passwort):
+    def _sender(self, passwort: str) -> Mailweg:
         """Sender mit dem passenden Zugang: eingetipptes Passwort oder Anmeldung mit Google/Microsoft."""
         e = self.einst
         if passwort:
@@ -1419,7 +1433,7 @@ class Kern:
             return versand.GmailSender(z["konto"], token)
         return versand.Sender(e["server"], e["port"], e["sicherheit"], z["konto"], None, oauth_token=token)
 
-    def anmeldung_starten(self, anbieter):
+    def anmeldung_starten(self, anbieter: Any) -> None:
         with self.schloss:
             if self.lauf["aktiv"]:
                 raise Fehler(409, "Gerade läuft ein Versand. Bitte warten.")
@@ -1431,7 +1445,7 @@ class Kern:
                 raise Fehler(400, str(ex)) from ex
         self.anmeldung.starten()
 
-    def _anmeldung_uebernehmen(self):
+    def _anmeldung_uebernehmen(self) -> None:
         """Aufgerufen aus stand(): ist ein Browser-Login fertig, Zugang speichern und Absender setzen."""
         a = self.anmeldung
         if not a or self.lauf["aktiv"]:
@@ -1452,7 +1466,7 @@ class Kern:
         self.einst, self.einst_fehler = lies_einstellungen(self.einst_pfad)
         self.anmeldung_meldung = "Angemeldet mit %s als %s." % (zugang.ANBIETER[st["anbieter"]]["name"], erg["konto"])
 
-    def abmelden(self):
+    def abmelden(self) -> None:
         with self.schloss:
             if self.lauf["aktiv"]:
                 raise Fehler(409, "Gerade läuft ein Versand. Bitte warten.")
@@ -1461,7 +1475,7 @@ class Kern:
 
     # ----- Problem melden -----
 
-    def problem_melden(self, text, kontakt, technik, passwort):
+    def problem_melden(self, text: Any, kontakt: Any, technik: Any, passwort: Any) -> None:
         if not SUPPORT_ADRESSE:
             raise Fehler(400, "Für diese Installation ist keine Support-Adresse eingerichtet. Bitte die technischen "
                               "Infos (Hilfe → „Technische Infos kopieren“) an Ihren Ansprechpartner schicken.")
@@ -1501,7 +1515,7 @@ class Kern:
             raise Fehler(502, "Meldung ging nicht raus: %s" % (meldung or status))
         self.letzte_meldung = time.time()
 
-    def technik_text(self):
+    def technik_text(self) -> str:
         """Technische Infos für den Support – ohne Kundendaten, ohne Passwort."""
         import platform
         e = self.einst
@@ -1534,7 +1548,7 @@ class Kern:
 
     # ----- Senden -----
 
-    def senden_starten(self, ids, erneut, passwort, test):
+    def senden_starten(self, ids: Any, erneut: Any, passwort: Any, test: Any) -> None:
         with self.schloss:
             if self.beendet:
                 raise Fehler(409, "Das Programm wird gerade beendet. Bitte neu starten.")
@@ -1589,14 +1603,14 @@ class Kern:
         threading.Thread(target=self._lauf, daemon=True,
                          args=(auftrag, set(erneut), passwort, bool(test), text, ordner, anpassungen)).start()
 
-    def _archiv_dateien(self):
+    def _archiv_dateien(self) -> list[tuple[str, str]]:
         """-> [(Dateiname ohne .pdf in Kleinschrift, Pfad)] aller archivierten PDFs."""
         return [(os.path.splitext(d)[0].lower(), os.path.join(w, d))
                 for w, _o, dateien in os.walk(os.path.join(self.daten, "archiv"))
                 for d in dateien if d.lower().endswith(".pdf")]
 
     @staticmethod
-    def _im_archiv(name, erg, archiv):
+    def _im_archiv(name: str, erg: dict[str, Any], archiv: list[tuple[str, str]]) -> bool:
         """Liegt genau diese Rechnung (Nummer und Datum) schon als gesendete Kopie im Archiv?"""
         stamm = archiv_stamm(name).lower()
         for s, pfad in archiv:
@@ -1606,16 +1620,16 @@ class Kern:
                     return True
         return False
 
-    def _archiv_hat_dateien(self):
+    def _archiv_hat_dateien(self) -> bool:
         for _w, _o, dateien in os.walk(os.path.join(self.daten, "archiv")):
             if any(d.lower().endswith(".pdf") for d in dateien):
                 return True
         return False
 
-    def _sperre_pfad(self):
+    def _sperre_pfad(self) -> str:
         return os.path.join(self.daten, "versand-laeuft.json")
 
-    def _sperre_anderer_pc(self):
+    def _sperre_anderer_pc(self) -> str:
         """Name des anderen PCs, wenn dort gerade (letzte 2 Stunden) ein Versand mit diesem Datenordner läuft."""
         try:
             with open(self._sperre_pfad(), encoding="utf-8") as f:
@@ -1626,26 +1640,26 @@ class Kern:
             pass
         return ""
 
-    def _sperre_setzen(self):
+    def _sperre_setzen(self) -> None:
         try:
             atomar_schreiben(self._sperre_pfad(), json.dumps({"pc": socket.gethostname(), "zeit": time.time()}).encode("utf-8"))
         except OSError:
             pass
 
-    def _sperre_loesen(self):
+    def _sperre_loesen(self) -> None:
         try:
             os.remove(self._sperre_pfad())
         except OSError:
             pass
 
-    def _melde(self, name, status, meldung, empfaenger="", mit_er=None):
+    def _melde(self, name: str, status: str, meldung: str, empfaenger: str = "", mit_er: bool | None = None) -> None:
         """mit_er: enthielt die tatsächlich gesendete PDF eine E-Rechnung? (None = nicht gesendet/unbekannt)"""
         with self.schloss:
             self.lauf["ergebnisse"].append({"datei": name, "status": status, "meldung": meldung,
                                            "empfaenger": empfaenger, "mit_erechnung": mit_er})
             self.lauf["erledigt"] += 1
 
-    def _paket_pause(self, sender, minuten):
+    def _paket_pause(self, sender: Mailweg, minuten: float) -> str:
         """Schonender Versand: lange Pause zwischen zwei Päckchen. -> Fehlertext oder ''.
         Die Verbindung wird vorher geschlossen: Eine im Leerlauf gekappte Verbindung sähe beim nächsten
         Senden wie ein unklarer Ausgang aus. Abbrechen weckt die Pause sofort."""
@@ -1670,7 +1684,8 @@ class Kern:
                 return str(ex)
         return ""
 
-    def _lauf(self, auftrag, erneut, passwort, test, text, ordner, anpassungen=None):
+    def _lauf(self, auftrag: list[tuple[str, dict[str, Any]]], erneut: set[str], passwort: str, test: bool,
+              text: dict[str, str], ordner: str, anpassungen: dict[str, Any] | None = None) -> None:
         """Hintergrundfaden eines Versands. Endet immer in _lauf_beenden, egal was unterwegs passiert."""
         wach_halten(True)
         einst = self.einst
@@ -1704,7 +1719,7 @@ class Kern:
         finally:
             self._lauf_beenden(sender, test, schluss)
 
-    def _lauf_beenden(self, sender, test, schluss):
+    def _lauf_beenden(self, sender: Mailweg | None, test: bool, schluss: str) -> None:
         wach_halten(False)
         if sender:
             sender.schliessen()
@@ -1724,7 +1739,7 @@ class Kern:
         if self.sicherer:
             self.sicherer.anstossen()      # nach jedem Versand sofort doppelt sichern
 
-    def _pause_vor_mail(self, lauf, erste):
+    def _pause_vor_mail(self, lauf: Versandlauf, erste: bool) -> None:
         e = lauf.einst
         if not lauf.test and e["paket"] and lauf.im_paket >= e["paket"]:
             lauf.im_paket = 0
@@ -1735,11 +1750,11 @@ class Kern:
             self.abbruch.wait(e["pause"])   # Abbrechen weckt die Pause sofort
         self._abbruch_pruefen()             # nach der Pause prüfen, nicht davor
 
-    def _abbruch_pruefen(self):
+    def _abbruch_pruefen(self) -> None:
         if self.abbruch.is_set():
             raise Anhalten("Abgebrochen. Der Rest wurde nicht gesendet.")
 
-    def _sende_rechnung(self, lauf, kennung, r):
+    def _sende_rechnung(self, lauf: Versandlauf, kennung: Any, r: dict[str, Any]) -> None:
         """Eine Rechnung: frisch prüfen, "begonnen" ins Protokoll, senden, Ausgang ins Protokoll, archivieren."""
         name, alt, e = r["name"], r["erg"], lauf.einst
         anhang = self._anhang_frisch(lauf, r)
@@ -1779,7 +1794,7 @@ class Kern:
         self._melde(name, status, meldung, ", ".join(empfaenger), mit_er)
         self._bremse_pruefen(lauf, status, meldung)
 
-    def _anhang_frisch(self, lauf, r):
+    def _anhang_frisch(self, lauf: Versandlauf, r: dict[str, Any]) -> bytes:
         """Die Datei noch einmal von der Platte lesen: Es geht nur raus, was beim Einlesen geprüft wurde."""
         alt = r["erg"]
         roh, grund = rechnung_lesen.datei_bytes(os.path.join(lauf.ordner, r["name"]))
@@ -1798,7 +1813,8 @@ class Kern:
                                 ". Nichts gesendet – bitte neu einlesen und in der Vorschau prüfen.")
         return anhang
 
-    def _empfaenger_frisch(self, lauf, kennung, r):
+    def _empfaenger_frisch(self, lauf: Versandlauf, kennung: Any,
+                           r: dict[str, Any]) -> tuple[dict[str, Any], list[str], list[str]]:
         """-> (kunde, Kundenadressen, alle Adressen samt Kopien)."""
         e, alt = lauf.einst, r["erg"]
         if lauf.test:
@@ -1822,7 +1838,8 @@ class Kern:
             raise Auslassen("liegt schon im Archiv der gesendeten Rechnungen")
         return kunde, empfaenger, alle
 
-    def _mail_fuer(self, lauf, r, kunde, empfaenger, anhang):
+    def _mail_fuer(self, lauf: Versandlauf, r: dict[str, Any], kunde: dict[str, Any], empfaenger: list[str],
+                   anhang: bytes) -> EmailMessage:
         e = lauf.einst
         werte = versand.werte_fuer(r["erg"], kunde, e["name"])
         v_betreff, v_text, _angepasst = self._vorlage_fuer(r["erg"], lauf.text, lauf.anpassungen)
@@ -1836,7 +1853,7 @@ class Kern:
             raise Auslassen("Mail ließ sich nicht bauen: %s" % ex) from ex
 
     @staticmethod
-    def _bremse_pruefen(lauf, status, meldung):
+    def _bremse_pruefen(lauf: Versandlauf, status: str, meldung: str) -> None:
         """Nach jeder Mail: anhalten, wenn der Anbieter bremst, und eine abgerissene Verbindung erneuern."""
         lauf.fehl_folge = lauf.fehl_folge + 1 if status == "fehlgeschlagen" else 0
         if lauf.fehl_folge >= MAX_FEHL_FOLGE:
@@ -1856,7 +1873,7 @@ class Kern:
                 raise Anhalten("%s Der Rest wurde nicht gesendet." % ex) from ex
 
     @staticmethod
-    def _anhang_bauen(r, roh):
+    def _anhang_bauen(r: dict[str, Any], roh: bytes) -> bytes:
         """Die PDF, die beim Kunden ankommt (mit eingebetteter E-Rechnung, falls eine erzeugt wurde)."""
         alt = r["erg"]
         if r.get("ohne_er"):
@@ -1868,7 +1885,7 @@ class Kern:
         basis = erechnung.ohne_anhaenge(roh) if alt.get("xml_vorhanden") else roh
         return erechnung.einbetten(basis, r["xml_neu"], "Rechnung %s" % alt["rechnungsnummer_anzeige"])
 
-    def _endkontrolle(self, r, anhang):
+    def _endkontrolle(self, r: dict[str, Any], anhang: bytes) -> list[str]:
         """Letzte Prüfung der PDF, die WIRKLICH rausgeht (nach dem Einbetten), unabhängig vom Einlesen:
         neu lesen und mit dem eingelesenen Stand vergleichen, eingebettete E-Rechnung erneut gegen
         Schema, alle EN-16931-Regeln und die PDF prüfen. -> Liste von Problemen (leer = in Ordnung)."""
@@ -1911,15 +1928,17 @@ class Kern:
 
     # ----- Vorschau: die fertige Mail vor dem Senden ansehen -----
 
-    def _vorschau_daten(self, kennung):
+    def _vorschau_daten(self,
+                        kennung: Any) -> tuple[dict[str, Any], dict[str, Any], str, dict[str, Any], dict[str, Any]]:
         with self.schloss:
             r = self.intern.get(kennung) if isinstance(kennung, str) else None
             if r is None:
                 raise Fehler(409, "Die Liste ist nicht mehr aktuell. Bitte neu einlesen.")
-            oeffentlich = next((x for x in self.rechnungen if x["id"] == kennung), {})
+            leer: dict[str, Any] = {}
+            oeffentlich = next((x for x in self.rechnungen if x["id"] == kennung), leer)
             return r, oeffentlich, self.ordner, dict(self.einst), self.mailtext()
 
-    def _vorschau_pdf_bytes(self, r, ordner):
+    def _vorschau_pdf_bytes(self, r: dict[str, Any], ordner: str) -> bytes:
         roh, grund = rechnung_lesen.datei_bytes(os.path.join(ordner, r["name"]))
         if roh is None:
             raise Fehler(409, "Datei nicht mehr lesbar: %s" % grund)
@@ -1927,7 +1946,7 @@ class Kern:
             raise Fehler(409, "Die Datei hat sich seit dem Einlesen geändert. Bitte neu einlesen.")
         return roh
 
-    def vorschau(self, kennung):
+    def vorschau(self, kennung: Any) -> dict[str, Any]:
         """Genau die Mail, die beim Senden rausgehen würde: Absender, Empfänger, Betreff, Text,
         Anhang und der Inhalt der E-Rechnung."""
         r, o, ordner, e, text = self._vorschau_daten(kennung)
@@ -1972,7 +1991,7 @@ class Kern:
                           "geprueft": bool(xml) and r["status"] != "klaeren" and not endkontrolle and not anhang_fehler},
         }
 
-    def vorschau_pdf(self, kennung):
+    def vorschau_pdf(self, kennung: Any) -> tuple[str, bytes]:
         """Die fertige PDF, genau wie sie beim Kunden ankäme. -> (Dateiname, Bytes)"""
         r, _o, ordner, _e, _t = self._vorschau_daten(kennung)
         roh = self._vorschau_pdf_bytes(r, ordner)
@@ -1983,7 +2002,7 @@ class Kern:
         stamm = re.sub(r"[^A-Za-z0-9ÄÖÜäöüß._ -]", "_", os.path.splitext(r["name"])[0]).strip(" .")[:100] or "rechnung"
         return "VORSCHAU %s.pdf" % stamm, pdf
 
-    def vorschau_pdf_oeffnen(self, kennung):
+    def vorschau_pdf_oeffnen(self, kennung: Any) -> None:
         """Die fertige PDF (mit E-Rechnung) im PDF-Programm öffnen. Liegt im Temp-Ordner des Benutzers."""
         if os.name != "nt":
             raise Fehler(501, "Nur unter Windows.")
@@ -2000,9 +2019,9 @@ class Kern:
         stamm = re.sub(r"[^A-Za-z0-9ÄÖÜäöüß._ -]", "_", os.path.splitext(r["name"])[0]).strip(" .")[:100] or "rechnung"
         ziel = os.path.join(ziel_ordner, "VORSCHAU %s %s.pdf" % (stamm, secrets.token_hex(3)))
         atomar_schreiben(ziel, pdf)
-        os.startfile(ziel)
+        os.startfile(ziel)  # type: ignore[attr-defined]  # gibt es nur unter Windows
 
-    def archiv_pdf(self, kennung):
+    def archiv_pdf(self, kennung: Any) -> tuple[str, bytes]:
         """Die archivierte Kopie einer gesendeten Rechnung – genau die PDF, die beim Kunden ankam (mit
         E-Rechnung). kennung: verlauf_id des Eintrags. -> (Dateiname, Bytes)"""
         if not isinstance(kennung, str) or not re.match(r"^[0-9a-f]{16}$", kennung):
@@ -2045,7 +2064,7 @@ class Kern:
         raise Fehler(404, "Die Archivkopie dieser Rechnung wurde nicht gefunden (Ordner archiv\\%s). "
                           "Wurde sie verschoben oder gelöscht?" % monat)
 
-    def archiv_pdf_oeffnen(self, kennung):
+    def archiv_pdf_oeffnen(self, kennung: Any) -> None:
         """Die Archivkopie im PDF-Programm öffnen – als Kopie im Temp-Ordner, das Archiv bleibt unberührt."""
         if os.name != "nt":
             raise Fehler(501, "Nur unter Windows.")
@@ -2060,9 +2079,9 @@ class Kern:
                 pass
         ziel = os.path.join(ziel_ordner, "%s %s.pdf" % (os.path.splitext(name)[0][:100], secrets.token_hex(3)))
         atomar_schreiben(ziel, pdf)
-        os.startfile(ziel)
+        os.startfile(ziel)  # type: ignore[attr-defined]  # gibt es nur unter Windows
 
-    def _archiviere(self, name, roh, sha):
+    def _archiviere(self, name: str, roh: bytes, sha: str) -> str:
         """Kopie der gesendeten PDF ablegen. -> Hinweistext bei Problem, sonst ''."""
         try:
             ziel_ordner = os.path.join(self.daten, "archiv", datetime.date.today().strftime("%Y-%m"))
@@ -2085,7 +2104,7 @@ class Kern:
         except OSError:
             return "gesendet, aber die Archivkopie ließ sich nicht ablegen"
 
-    def stand(self):
+    def stand(self) -> dict[str, Any]:
         with self.schloss:
             try:
                 self._anmeldung_uebernehmen()
@@ -2123,7 +2142,7 @@ class Kern:
                                google=zugang.eingerichtet(self.oauth_konfig, "google"),
                                microsoft=zugang.eingerichtet(self.oauth_konfig, "microsoft"),
                                anmeldung=self.anmeldung.stand() if self.anmeldung else None,
-                               meldung=getattr(self, "anmeldung_meldung", "")),
+                               meldung=self.anmeldung_meldung),
                 "support": SUPPORT_ADRESSE,
                 "ordner_name": os.path.basename(self.ordner.rstrip("\\/")) if self.ordner else "",
                 "ordner_hinweis": self.ordner_hinweis,
@@ -2142,17 +2161,18 @@ class Kern:
 
 # ---------- Schnittstelle der Seite ----------
 # Je Weg eine kleine Funktion (kern, obj) -> Antwort. None heißt {"ok": true}. Was nicht hier steht, gibt 404.
-API = {}
+ApiFunktion = Callable[["Kern", dict[str, Any]], Optional[dict[str, Any]]]
+API: dict[str, ApiFunktion] = {}
 
 
-def weg(pfad):
-    def eintragen(f):
+def weg(pfad: str) -> Callable[[ApiFunktion], ApiFunktion]:
+    def eintragen(f: ApiFunktion) -> ApiFunktion:
         API[pfad] = f
         return f
     return eintragen
 
 
-def _zeilennummer(obj, pflicht):
+def _zeilennummer(obj: dict[str, Any], pflicht: bool) -> int | None:
     zeile = obj.get("zeile")
     if zeile is None and not pflicht:
         return None
@@ -2162,116 +2182,116 @@ def _zeilennummer(obj, pflicht):
 
 
 @weg("/api/ordner-oeffnen")
-def _api_ordner_oeffnen(kern, obj):
+def _api_ordner_oeffnen(kern: Kern, obj: dict[str, Any]) -> None:
     kern.ordner_oeffnen(obj.get("was"))
 
 
 @weg("/api/sicherung")
-def _api_sicherung(kern, obj):
+def _api_sicherung(kern: Kern, obj: dict[str, Any]) -> dict[str, Any] | None:
     return {"ok": True, "datei": kern.sicherung()}
 
 
 @weg("/api/sicherung-ort")
-def _api_sicherung_ort(kern, obj):
+def _api_sicherung_ort(kern: Kern, obj: dict[str, Any]) -> dict[str, Any] | None:
     return {"ok": True, "gewaehlt": kern.sicherung_ort()}
 
 
 @weg("/api/sicherung-jetzt")
-def _api_sicherung_jetzt(kern, obj):
+def _api_sicherung_jetzt(kern: Kern, obj: dict[str, Any]) -> dict[str, Any] | None:
     return {"ok": True, "alles": kern.sicherung_jetzt()}
 
 
 @weg("/api/einrichtung")
-def _api_einrichtung(kern, obj):
+def _api_einrichtung(kern: Kern, obj: dict[str, Any]) -> None:
     kern.einrichtung_setzen(obj.get("schritt"), obj.get("fertig"))
 
 
 @weg("/api/kunde")
-def _api_kunde(kern, obj):
+def _api_kunde(kern: Kern, obj: dict[str, Any]) -> None:
     kern.kunde_speichern(_zeilennummer(obj, pflicht=False), str(obj.get("alt_nr", "")), obj.get("kunde"),
                          obj.get("vorher"))
 
 
 @weg("/api/kunde-loeschen")
-def _api_kunde_loeschen(kern, obj):
+def _api_kunde_loeschen(kern: Kern, obj: dict[str, Any]) -> None:
     kern.kunde_loeschen(_zeilennummer(obj, pflicht=True), str(obj.get("alt_nr", "")), obj.get("vorher"))
 
 
 @weg("/api/erechnung")
-def _api_erechnung(kern, obj):
+def _api_erechnung(kern: Kern, obj: dict[str, Any]) -> None:
     kern.erechnung_speichern(obj.get("pflicht"), obj.get("ersetzen"), obj.get("ust_id"), obj.get("null_grund"),
                              obj.get("null_kategorie"), obj.get("handelsregister"))
 
 
 @weg("/api/einstellungen")
-def _api_einstellungen(kern, obj):
+def _api_einstellungen(kern: Kern, obj: dict[str, Any]) -> None:
     kern.einstellungen_speichern(obj.get("name"), obj.get("adresse"), obj.get("kopie"),
                                  obj.get("server"), obj.get("port"), obj.get("sicherheit"),
                                  obj.get("kopie_an"), obj.get("paket"), obj.get("paket_pause"))
 
 
 @weg("/api/ordner-waehlen")
-def _api_ordner_waehlen(kern, obj):
+def _api_ordner_waehlen(kern: Kern, obj: dict[str, Any]) -> dict[str, Any] | None:
     return {"ok": True, "gewaehlt": kern.ordner_waehlen()}
 
 
 @weg("/api/einlesen")
-def _api_einlesen(kern, obj):
+def _api_einlesen(kern: Kern, obj: dict[str, Any]) -> None:
     kern.einlesen()
 
 
 @weg("/api/mailtext")
-def _api_mailtext(kern, obj):
+def _api_mailtext(kern: Kern, obj: dict[str, Any]) -> None:
     kern.mailtext_speichern(obj.get("betreff"), obj.get("text"))
 
 
 @weg("/api/anmelden")
-def _api_anmelden(kern, obj):
+def _api_anmelden(kern: Kern, obj: dict[str, Any]) -> None:
     kern.anmeldung_starten(obj.get("anbieter"))
 
 
 @weg("/api/abmelden")
-def _api_abmelden(kern, obj):
+def _api_abmelden(kern: Kern, obj: dict[str, Any]) -> None:
     kern.abmelden()
 
 
 @weg("/api/problem-melden")
-def _api_problem_melden(kern, obj):
+def _api_problem_melden(kern: Kern, obj: dict[str, Any]) -> None:
     kern.problem_melden(obj.get("text"), obj.get("kontakt"), obj.get("technik"), obj.get("passwort"))
 
 
 @weg("/api/technik")
-def _api_technik(kern, obj):
+def _api_technik(kern: Kern, obj: dict[str, Any]) -> dict[str, Any] | None:
     return {"text": kern.technik_text()}
 
 
 @weg("/api/vorschau")
-def _api_vorschau(kern, obj):
+def _api_vorschau(kern: Kern, obj: dict[str, Any]) -> dict[str, Any] | None:
     return kern.vorschau(obj.get("id"))
 
 
 @weg("/api/ohne-erechnung")
-def _api_ohne_erechnung(kern, obj):
+def _api_ohne_erechnung(kern: Kern, obj: dict[str, Any]) -> None:
     kern.ohne_erechnung_setzen(obj.get("id"), obj.get("an"))
 
 
 @weg("/api/mail-anpassen")
-def _api_mail_anpassen(kern, obj):
+def _api_mail_anpassen(kern: Kern, obj: dict[str, Any]) -> None:
     kern.mail_anpassen(obj.get("id"), obj.get("betreff"), obj.get("text"))
 
 
 @weg("/api/vorschau-pdf")
-def _api_vorschau_pdf(kern, obj):
+def _api_vorschau_pdf(kern: Kern, obj: dict[str, Any]) -> None:
     kern.vorschau_pdf_oeffnen(obj.get("id"))
 
 
 @weg("/api/archiv-pdf")
-def _api_archiv_pdf(kern, obj):
+def _api_archiv_pdf(kern: Kern, obj: dict[str, Any]) -> None:
     kern.archiv_pdf_oeffnen(obj.get("id"))
 
 
 @weg("/api/projekt")
-def _api_projekt(kern, obj):
+def _api_projekt(kern: Kern, obj: dict[str, Any]) -> dict[str, Any] | None:
     aktion = obj.get("aktion")
     if aktion == "anlegen":
         kern.projekt_anlegen(obj.get("name"), obj.get("mitnehmen") is True)
@@ -2288,12 +2308,12 @@ def _api_projekt(kern, obj):
 
 
 @weg("/api/senden")
-def _api_senden(kern, obj):
+def _api_senden(kern: Kern, obj: dict[str, Any]) -> None:
     kern.senden_starten(obj.get("ids"), obj.get("erneut", []), obj.get("passwort"), obj.get("test") is True)
 
 
 @weg("/api/abbrechen")
-def _api_abbrechen(kern, obj):
+def _api_abbrechen(kern: Kern, obj: dict[str, Any]) -> None:
     kern.abbruch.set()
 
 
@@ -2302,15 +2322,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
     server_version = "Rechnungsversand"
     sys_version = ""
     timeout = 15
-    kern = None
+    kern: Kern
     token = ""
     token_b = b""
     erlaubt = ()
 
-    def log_message(self, fmt, *args):
+    def log_message(self, fmt: str, *args: object) -> None:
         pass
 
-    def _antwort(self, status, body, typ):
+    def _antwort(self, status: int, body: bytes, typ: str) -> None:
         self.send_response(status)
         self.send_header("Content-Type", typ)
         self.send_header("Content-Length", str(len(body)))
@@ -2323,11 +2343,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if self.command != "HEAD":
             self.wfile.write(body)
 
-    def _json(self, status, obj):
+    def _json(self, status: int, obj: object) -> None:
         self._antwort(status, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
                       "application/json; charset=utf-8")
 
-    def _pruefe(self, api):
+    def _pruefe(self, api: bool) -> None:
         host = self.headers.get("Host", "")
         if host not in self.erlaubt:
             raise Fehler(403, "falscher Host")
@@ -2344,7 +2364,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif sfs not in (None, "none", "same-origin"):
             raise Fehler(403, "fremde Herkunft")
 
-    def _rest_lesen(self):
+    def _rest_lesen(self) -> None:
         """Ungelesenen (kleinen) Anfrage-Inhalt abholen, bevor eine Ablehnung rausgeht. Sonst setzt Windows
         die Verbindung hart zurück und der Browser sieht statt der Meldung nur einen Verbindungsabbruch."""
         if getattr(self, "_gelesen", False) or self.command != "POST":
@@ -2357,7 +2377,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except (ValueError, OSError):
             pass    # die Ablehnung geht trotzdem raus
 
-    def _sicher(self, arbeit):
+    def _sicher(self, arbeit: Callable[[], None]) -> None:
         self._gelesen = False
         try:
             arbeit()
@@ -2369,23 +2389,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001 (letzte Schranke der Schnittstelle, Antwort statt Abbruch)
             self._json(500, {"fehler": "interner Fehler (%s)" % type(e).__name__})
 
-    def do_GET(self):
+    def do_GET(self) -> None:
         self._sicher(self._get)
 
-    def do_HEAD(self):
+    def do_HEAD(self) -> None:
         self._sicher(self._get)
 
-    def do_POST(self):
+    def do_POST(self) -> None:
         self._sicher(self._post)
 
-    def _cookie_ok(self):
+    def _cookie_ok(self) -> bool:
         for teil in (self.headers.get("Cookie") or "").split(";"):
             name, _, wert = teil.strip().partition("=")
             if name == "rv" and secrets.compare_digest(wert.encode("utf-8", "surrogateescape"), self.token_b):
                 return True
         return False
 
-    def _get(self):
+    def _get(self) -> None:
         teile = urllib.parse.urlsplit(self.path)
         if teile.path == "/":
             self._seite(teile.query)
@@ -2400,7 +2420,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         else:
             raise Fehler(404, "nicht gefunden")
 
-    def _seite(self, abfrage):
+    def _seite(self, abfrage: str) -> None:
         """Die Seite enthält den API-Schlüssel. Sie gibt es NUR für das Fenster, das das Programm selbst
         öffnet (Einmal-Link ?zugang=… -> Cookie). Andere Programme / andere Windows-Benutzer auf dem
         PC bekommen 403 und damit nie den Schlüssel."""
@@ -2426,7 +2446,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._antwort(200, html.replace(
             TOKEN_MARKE, b'<meta name="rv-token" content="' + self.token_b + b'">'), "text/html; charset=utf-8")
 
-    def _koerper(self):
+    def _koerper(self) -> dict[str, Any]:
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
             raise Fehler(415, "nur JSON")
         try:
@@ -2444,7 +2464,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             raise Fehler(400, "kein gültiges JSON")
         return obj
 
-    def _post(self):
+    def _post(self) -> None:
         if self.path == "/api/tschuess":
             # Fenster wird geschlossen (sendBeacon, ohne Token). Nur von der eigenen Seite.
             self._pruefe(False)
@@ -2464,7 +2484,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         antwort = API[self.path](self.kern, obj)
         self._json(200, {"ok": True} if antwort is None else antwort)
 
-    def _puls(self):
+    def _puls(self) -> dict[str, Any]:
         """Ein zweiter Programmstart fragt mit einer Zufallszahl nach: Nur der echte Dienst kennt
         den Schlüssel und kann den Beweis bilden (kein fremdes Programm auf dem alten Port)."""
         nonce = self.headers.get("X-RV-Nonce", "")
@@ -2473,7 +2493,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return {"ok": True}
 
 
-def baue_handler(kern, token, port):
+def baue_handler(kern: Kern, token: str, port: int) -> type[Handler]:
     return type("GebundenerHandler", (Handler,), {
         "kern": kern, "token": token, "token_b": token.encode("ascii"),
         "erlaubt": ("%s:%d" % (HOST, port), "localhost:%d" % port)})
@@ -2486,24 +2506,24 @@ class Server(http.server.ThreadingHTTPServer):
     # gerade beendeter Lauf den Port noch kurz, und zwei Lauscher lässt es dort ohnehin nicht zu.
     allow_reuse_address = os.name != "nt"
 
-    def server_bind(self):
+    def server_bind(self) -> None:
         if os.name == "nt":
-            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)  # type: ignore[attr-defined]  # gibt es nur unter Windows
         super().server_bind()
 
 
-def hinweis(text):
+def hinweis(text: str) -> None:
     """Meldung, die auch ohne schwarzes Fenster (pythonw) gesehen wird."""
     print(text)
     if os.name == "nt" and sys.stdout is None:
         try:
             import ctypes
-            ctypes.windll.user32.MessageBoxW(None, text, "Rechnungsversand", 0x40)
+            ctypes.windll.user32.MessageBoxW(None, text, "Rechnungsversand", 0x40)  # type: ignore[attr-defined]  # gibt es nur unter Windows
         except (ImportError, AttributeError, OSError):
             pass    # ohne Konsole und ohne Fenster gibt es keinen weiteren Weg, etwas anzuzeigen
 
 
-def _sitzungs_pfad(daten):
+def _sitzungs_pfad(daten: str) -> str:
     """Sitzungsdatei im privaten Profilordner des Windows-Benutzers (andere Benutzer können sie nicht lesen)."""
     basis = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
     ordner_s = os.path.join(basis, "Rechnungsversand", "sitzungen")
@@ -2512,17 +2532,17 @@ def _sitzungs_pfad(daten):
     return os.path.join(ordner_s, kennung + ".json")
 
 
-def sitzung_schreiben(daten, port, token):
+def sitzung_schreiben(daten: str, port: int, token: str) -> None:
     try:
         atomar_schreiben(_sitzungs_pfad(daten), json.dumps({"port": port, "token": token, "pid": os.getpid()}).encode("utf-8"))
     except OSError:
         pass
 
 
-_START_SPERRE = []      # offene Sperrdatei, solange das Programm läuft (nicht schließen!)
+_START_SPERRE: list[Any] = []      # offene Sperrdatei, solange das Programm läuft (nicht schließen!)
 
 
-def start_sperren(daten):
+def start_sperren(daten: str) -> bool:
     """Verhindert zwei gleichzeitig startende Programme mit denselben Daten (Doppelklick, während
     das erste noch die Rechnungen einliest). -> True, wenn wir die Sperre haben."""
     try:
@@ -2533,7 +2553,7 @@ def start_sperren(daten):
         if os.name == "nt":
             import msvcrt
             f.seek(0)
-            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]  # gibt es nur unter Windows
         else:
             import fcntl
             fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -2544,7 +2564,7 @@ def start_sperren(daten):
     return True
 
 
-def sitzung_loeschen(daten):
+def sitzung_loeschen(daten: str) -> None:
     """Sitzungsdatei beim Beenden entfernen – aber nur die eigene (gleiche Prozessnummer)."""
     try:
         pfad = _sitzungs_pfad(daten)
@@ -2556,11 +2576,11 @@ def sitzung_loeschen(daten):
         pass
 
 
-def sitzungs_beweis(token, nonce):
+def sitzungs_beweis(token: str, nonce: str) -> str:
     return hmac.new(token.encode("ascii"), nonce.encode("ascii"), hashlib.sha256).hexdigest()
 
 
-def sitzung_pruefen(daten):
+def sitzung_pruefen(daten: str) -> str:
     """Läuft schon eine Instanz? -> Einmal-Link für deren Fenster, sonst ''.
     Nur wenn der Dienst auf dem gemerkten Port wirklich UNSER Dienst ist: Er muss mit dem
     Schlüssel einen Beweis über eine frische Zufallszahl bilden. Ein fremdes Programm, das sich
@@ -2588,7 +2608,7 @@ def sitzung_pruefen(daten):
     return ""
 
 
-def fenster_oeffnen(url):
+def fenster_oeffnen(url: str) -> None:
     """Öffnet die Seite als eigenes Programmfenster (Edge/Chrome im App-Modus, ohne Adressleiste).
     Gibt es keinen der beiden, im normalen Browser."""
     if os.name == "nt":
@@ -2609,7 +2629,7 @@ def fenster_oeffnen(url):
     webbrowser.open(url)
 
 
-def waechter(kern, srv):
+def waechter(kern: Kern, srv: Server) -> None:
     """Beendet den Dienst, wenn das Programmfenster zu ist. Nie während eines Versands.
     Fenster geschlossen: die Seite meldet sich ab (tschuess) und kommt nicht wieder.
     Sonst: lange kein Lebenszeichen (Puls alle 15 s; im Hintergrund drosselt der Browser auf 1/min)."""
@@ -2633,7 +2653,7 @@ def waechter(kern, srv):
         os._exit(0)
 
 
-def standard_datenordner(exe=None):
+def standard_datenordner(exe: str | None = None) -> str:
     """Wo die Daten liegen, wenn beim Start nichts angegeben ist.
     Als Windows-App (exe): ein Ordner "Daten" neben dem Programm oder bis zu drei Ebenen darüber, wenn dort
     schon Einstellungen liegen (so findet die App die Daten, die bisher über die Startdatei benutzt wurden) –
@@ -2651,7 +2671,7 @@ def standard_datenordner(exe=None):
     return os.path.join(eigene_dateien(), "Rechnungsversand")
 
 
-def main(argv):
+def main(argv: list[str]) -> int:
     if len(argv) in (3, 4) and argv[1] == "--ordner-dialog":
         ordner_dialog(*argv[2:])
         return 0
@@ -2727,8 +2747,8 @@ def main(argv):
     kern = Kern(daten, einst, kunden_pfad, start_ordner)
     srv.RequestHandlerClass = baue_handler(kern, token, port)
     kern.gefuehrt = True
-    kern.sicherer = sicherungen.Sicherung(kern, os.environ.get("RV_SICHERUNG") or os.path.expanduser("~"))
-    kern.sicherer.starten()
+    kern.sicherer = sicherer = sicherungen.Sicherung(kern, os.environ.get("RV_SICHERUNG") or os.path.expanduser("~"))
+    sicherer.starten()
     sitzung_schreiben(daten, port, token)
     print("Läuft. Adresse: %s" % url)
     print("Dieses Fenster offen lassen, solange mit dem Programm gearbeitet wird.")

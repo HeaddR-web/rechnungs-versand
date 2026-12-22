@@ -8,6 +8,8 @@ abgelehnte Adresse, Verbindung reißt beim Senden.
 Aufruf:  python3 demo.py [--port 47830] [--kein-browser]
 Alles, was die Demo schreibt (auch Sicherungen und Sitzungsdatei), bleibt im Temp-Ordner.
 """
+from __future__ import annotations
+
 import argparse
 import base64
 import json
@@ -17,6 +19,7 @@ import sys
 import tempfile
 import threading
 import time
+from typing import Any
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HIER, os.path.join(HIER, "tests")]
@@ -56,16 +59,18 @@ class Attrappe(socketserver.ThreadingTCPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__(("127.0.0.1", 0), Sitzung)
 
 
 class Sitzung(socketserver.StreamRequestHandler):
-    def handle(self):
-        def w(t):
-            return (self.wfile.write((t + "\r\n").encode("ascii")), self.wfile.flush())
+    def handle(self) -> None:
+        def w(t: str) -> None:
+            self.wfile.write((t + "\r\n").encode("ascii"))
+            self.wfile.flush()
         w("220 attrappe ESMTP")
-        drin, an = False, []
+        drin = False
+        an: list[str] = []
         while True:
             z = self.rfile.readline()
             if not z:
@@ -113,7 +118,7 @@ class Sitzung(socketserver.StreamRequestHandler):
                 w("250 ok")
 
 
-def daten_anlegen(wurzel, smtp_port):
+def daten_anlegen(wurzel: str, smtp_port: int) -> tuple[str, str]:
     daten = os.path.join(wurzel, "daten")
     ordner = os.path.join(wurzel, "Rechnungen 2026-11")
     os.makedirs(daten)
@@ -142,7 +147,7 @@ def daten_anlegen(wurzel, smtp_port):
     namen = {nr: name for nr, name, *_ in KUNDEN}
     namen[399] = "Autohaus Neubeginn"
 
-    def ablegen(datei, nr, kd, posten, name=None):
+    def ablegen(datei: str, nr: int, kd: int, posten: list[Any], name: str | None = None) -> None:
         adresse = [name or namen[kd], "Lindenweg %d" % (kd % 100), "12345 Musterstadt"]
         kassen_rechnung(os.path.join(ordner, datei), "%06d" % nr, "28.11.2026", "01.11.2026", "27.11.2026",
                         str(kd), adresse, posten)
@@ -154,7 +159,7 @@ def daten_anlegen(wurzel, smtp_port):
     return daten, ordner
 
 
-def link_zeigen(daten):
+def link_zeigen(daten: str) -> None:
     """Mit --kein-browser: den Einmal-Link ausgeben, sobald das Programm läuft."""
     pfad = dienst._sitzungs_pfad(daten)
     for _ in range(600):
@@ -167,11 +172,11 @@ def link_zeigen(daten):
             time.sleep(0.1)
 
 
-def main():
-    a = argparse.ArgumentParser(description="Demo mit erfundenen Daten")
-    a.add_argument("--port", type=int, default=47830)
-    a.add_argument("--kein-browser", action="store_true")
-    a = a.parse_args()
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Demo mit erfundenen Daten")
+    parser.add_argument("--port", type=int, default=47830)
+    parser.add_argument("--kein-browser", action="store_true")
+    a = parser.parse_args()
     wurzel = tempfile.mkdtemp(prefix="rechnungsversand-demo-")
     # Sitzungsdatei und automatische Sicherung bleiben im Temp-Ordner statt im Benutzerordner.
     os.environ["LOCALAPPDATA"] = wurzel

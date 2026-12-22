@@ -14,6 +14,8 @@ Drei Dinge, bewusst getrennt:
 
 Das Passwort wird nur an Sender übergeben, nie gespeichert, nie in Meldungen geschrieben.
 """
+from __future__ import annotations
+
 import base64
 import csv
 import datetime
@@ -25,6 +27,7 @@ import socket
 import ssl
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
+from typing import Any, Callable, Optional
 
 PLATZHALTER = ("anrede", "name", "kundennummer", "rechnungsnummer", "rechnungsdatum",
                "zeitraum", "betrag", "absender")
@@ -53,7 +56,7 @@ BLOCKIERT = ("gesendet", "unklar")   # Ergebnis von stand_von, das ein neues Sen
 
 # ---------- Mailtext ----------
 
-def pruefe_vorlage(betreff, text):
+def pruefe_vorlage(betreff: object, text: object) -> list[str]:
     """-> Liste von Fehlern (leer = in Ordnung)."""
     fehler = []
     if not isinstance(betreff, str) or not isinstance(text, str):
@@ -80,12 +83,12 @@ def pruefe_vorlage(betreff, text):
     return sorted(set(fehler))
 
 
-def fuelle(vorlage, werte):
+def fuelle(vorlage: str, werte: dict[str, str]) -> str:
     """Ersetzt {platzhalter}. Eingesetzte Werte werden nicht noch einmal ersetzt."""
     return _KLAMMER.sub(lambda m: str(werte.get(m.group(1), m.group(0))), vorlage)
 
 
-def werte_fuer(rechnung, kunde, absender_name):
+def werte_fuer(rechnung: dict[str, Any], kunde: dict[str, Any], absender_name: str) -> dict[str, str]:
     zeitraum = ("%s bis %s" % (rechnung["von"], rechnung["bis"])) if rechnung.get("von") else rechnung["datum"]
     return {
         "anrede": kunde["anrede"], "name": kunde["name"], "kundennummer": rechnung["kundennummer"],
@@ -94,7 +97,8 @@ def werte_fuer(rechnung, kunde, absender_name):
     }
 
 
-def mail_bauen(absender_name, absender_adresse, empfaenger, betreff, text, pdf_bytes, pdf_name):
+def mail_bauen(absender_name: str, absender_adresse: str, empfaenger: list[str], betreff: str, text: str,
+               pdf_bytes: bytes, pdf_name: str) -> EmailMessage:
     for wert in [absender_name, absender_adresse, betreff, pdf_name] + list(empfaenger):
         if re.search("[\\r\\n]", wert) or _STEUER.search(wert):
             raise ValueError("Zeilenumbruch in einem Kopffeld der Mail")
@@ -132,7 +136,8 @@ MAX_JE_VERBINDUNG = 10
 class Sender:
     """Eine SMTP-Verbindung. server/port/sicherheit kommen aus einstellungen.ini."""
 
-    def __init__(self, server, port, sicherheit, benutzer, passwort, zeitlimit=30, oauth_token=None):
+    def __init__(self, server: str, port: int, sicherheit: str, benutzer: str, passwort: str | None,
+                 zeitlimit: int = 30, oauth_token: str | None = None) -> None:
         """passwort ODER oauth_token (Zugriffs-Token für SMTP XOAUTH2)."""
         if sicherheit not in ("starttls", "ssl", "keine"):
             raise VerbindungsFehler("einstellungen.ini: sicherheit muss starttls oder ssl sein")
@@ -141,12 +146,12 @@ class Sender:
         self.server, self.port, self.sicherheit = server, int(port), sicherheit
         self.benutzer, self._passwort, self.zeitlimit = benutzer, passwort or "", zeitlimit
         self._oauth = oauth_token
-        self._smtp = None
+        self._smtp: smtplib.SMTP | None = None
         self.gebremst = False     # Anbieter hat vorübergehend abgelehnt (4xx): Lauf anhalten, später weiter
         self._in_sitzung = 0      # über die aktuelle Verbindung angenommene Mails
         self._vorlaeufig = False  # letzte Ablehnung war vorübergehend (4xx)
 
-    def _anmelden_oauth(self, s):
+    def _anmelden_oauth(self, s: smtplib.SMTP) -> None:
         roh = ("user=%s\x01auth=Bearer %s\x01\x01" % (self.benutzer, self._oauth)).encode("utf-8")
         code, antwort = s.docmd("AUTH", "XOAUTH2 " + base64.b64encode(roh).decode("ascii"))
         if code == 334:      # Server schickt Fehlerdetails, will eine leere Zeile als Abschluss
@@ -155,9 +160,9 @@ class Sender:
             _still(s.close)
             raise AnmeldeFehler("Anmeldung abgelehnt (Code %s). Bitte unter Einstellungen neu anmelden." % code)
 
-    def _oeffnen(self):
+    def _oeffnen(self) -> smtplib.SMTP:
         """Verbindung aufbauen (TLS), noch ohne Anmeldung. Schließt bei Fehlern alles wieder."""
-        s = None
+        s: smtplib.SMTP | None = None
         try:
             if self.sicherheit == "ssl":
                 s = smtplib.SMTP_SSL(self.server, self.port, timeout=self.zeitlimit,
@@ -175,7 +180,7 @@ class Sender:
             raise VerbindungsFehler("Mailserver %s nicht erreichbar (%s). Bitte Internetverbindung prüfen; "
                                     "sonst Server/Port unter Einstellungen kontrollieren." % (self.server, type(e).__name__)) from e
 
-    def verbinden(self):
+    def verbinden(self) -> None:
         self.schliessen()
         self._in_sitzung = 0
         if self._oauth:
@@ -203,7 +208,7 @@ class Sender:
                 if i == len(versuche) - 1:
                     raise
 
-    def _anmelden(self, passwort):
+    def _anmelden(self, passwort: str) -> smtplib.SMTP:
         s = self._oeffnen()
         try:
             # Nur EIN Verfahren versuchen: smtplib.login probiert nach einer Ablehnung weitere,
@@ -243,7 +248,8 @@ class Sender:
             raise VerbindungsFehler("Anmeldung nicht möglich (%s)" % type(e).__name__) from e
         return s
 
-    def senden(self, msg, absender_adresse, alle_empfaenger, kunden_empfaenger=None):
+    def senden(self, msg: EmailMessage, absender_adresse: str, alle_empfaenger: list[str],
+               kunden_empfaenger: list[str] | None = None) -> tuple[str, str]:
         """-> (status, meldung). Wirft nie.
 
         kunden_empfaenger: die Adressen, auf die es ankommt (ohne die Kopie an uns selbst).
@@ -268,7 +274,7 @@ class Sender:
             self.gebremst = True            # auch die frische Verbindung lehnt ab: der Anbieter bremst wirklich
         return status, meldung
 
-    def _neu_verbinden(self):
+    def _neu_verbinden(self) -> str | None:
         """-> Fehlertext oder None."""
         try:
             self.verbinden()
@@ -277,7 +283,8 @@ class Sender:
             self._smtp = None
             return str(e)
 
-    def _einmal(self, msg, absender_adresse, alle_empfaenger, kunden_empfaenger):
+    def _einmal(self, msg: EmailMessage, absender_adresse: str, alle_empfaenger: list[str],
+                kunden_empfaenger: list[str] | None) -> tuple[str, str]:
         self._vorlaeufig = False
         status, meldung = self._senden(msg, absender_adresse, alle_empfaenger, kunden_empfaenger)
         # Hat der Server die Verbindung von sich aus beendet (z. B. 421), merken – sonst hielte die
@@ -288,7 +295,9 @@ class Sender:
             self._in_sitzung += 1
         return status, meldung
 
-    def _senden(self, msg, absender_adresse, alle_empfaenger, kunden_empfaenger):
+    def _senden(self, msg: EmailMessage, absender_adresse: str, alle_empfaenger: list[str],
+                kunden_empfaenger: list[str] | None) -> tuple[str, str]:
+        assert self._smtp is not None      # sende() verbindet vorher
         try:
             abgelehnt = self._smtp.send_message(msg, from_addr=absender_adresse, to_addrs=list(alle_empfaenger))
         except smtplib.SMTPRecipientsRefused as e:
@@ -324,17 +333,17 @@ class Sender:
             return "gesendet", "vom Mailserver angenommen, nur die Kopie wurde abgelehnt: " + liste
         return "gesendet", ""
 
-    def verbunden(self):
+    def verbunden(self) -> bool:
         return self._smtp is not None
 
-    def schliessen(self):
+    def schliessen(self) -> None:
         if self._smtp is not None:
             _still(self._smtp.quit)
             self._smtp = None
         return None
 
 
-def _still(f):
+def _still(f: Callable[[], Any]) -> None:
     try:
         f()
     except Exception:  # noqa: BLE001, S110 (Aufräumen darf den eigentlichen Fehler nicht verdecken)
@@ -347,23 +356,24 @@ class GmailSender:
 
     API = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
 
-    def __init__(self, konto, token, zeitlimit=60, api=None):
+    def __init__(self, konto: str, token: str, zeitlimit: int = 60, api: str | None = None) -> None:
         self.benutzer, self._token, self.zeitlimit = konto, token, zeitlimit
         self.api = api or self.API
         self.gebremst = False
         self.server = "gmail-api"
 
-    def verbinden(self):
+    def verbinden(self) -> None:
         if not self._token:
             raise AnmeldeFehler("Keine Google-Anmeldung. Bitte unter Einstellungen neu anmelden.")
 
-    def verbunden(self):
+    def verbunden(self) -> bool:
         return True
 
-    def schliessen(self):
+    def schliessen(self) -> None:
         return None
 
-    def senden(self, msg, absender_adresse, alle_empfaenger, kunden_empfaenger=None):
+    def senden(self, msg: EmailMessage, absender_adresse: str, alle_empfaenger: list[str],
+               kunden_empfaenger: list[str] | None = None) -> tuple[str, str]:
         import json
         import urllib.error
         import urllib.request
@@ -404,17 +414,17 @@ class GmailSender:
             return "unklar", "Verbindung beim Senden abgebrochen (%s)" % type(e).__name__
 
 
-def _kurz(text, n=200):
+def _kurz(text: str, n: int = 200) -> str:
     return text if len(text) <= n else text[:n] + " ..."
 
 
-def _antwort(roh):
+def _antwort(roh: bytes | str) -> str:
     """Server-Antwort lesbar und harmlos machen (kein Steuerzeichen, gekürzt)."""
     t = roh.decode("utf-8", "replace") if isinstance(roh, bytes) else str(roh or "")
     return _kurz(re.sub(r"[\x00-\x1f\x7f]+", " ", t).strip(), 160) or "ohne Begründung"
 
 
-def _serverText(empfaenger):
+def _serverText(empfaenger: dict[str, Any]) -> str:
     try:
         return _antwort(next(iter(empfaenger.values()))[1])
     except (StopIteration, IndexError, TypeError, AttributeError):
@@ -423,21 +433,25 @@ def _serverText(empfaenger):
 
 # ---------- Protokoll ----------
 
-def _zelle(wert):
+def _zelle(wert: object) -> str:
     """Schutz gegen Formeln, wenn das Protokoll in Excel geöffnet wird."""
     t = _STEUER.sub(" ", str(wert)).replace("\n", " ").replace("\r", " ")
     return "'" + t if t[:1] in ("=", "+", "-", "@", "\t") else t
 
 
-def schluessel(rechnungsnummer, datum):
+def schluessel(rechnungsnummer: str, datum: str) -> str:
     return "%s|%s" % (rechnungsnummer, datum)
 
 
+# Versandstände: nach Rechnungsnummer, nach Prüfsumme der PDF, Fehlertext (oder None)
+Staende = tuple[dict[str, list[dict[str, str]]], dict[str, list[dict[str, str]]], Optional[str]]
+
+
 class Protokoll:
-    def __init__(self, pfad):
+    def __init__(self, pfad: str) -> None:
         self.pfad = pfad
 
-    def pruefe_schreibbar(self):
+    def pruefe_schreibbar(self) -> str | None:
         """-> None oder Fehlertext. Legt die Datei mit Kopfzeile an, wenn sie fehlt."""
         try:
             if not os.path.exists(self.pfad):
@@ -458,7 +472,7 @@ class Protokoll:
             return "Das Versandprotokoll lässt sich nicht schreiben (%s)" % (e.strerror or type(e).__name__)
         return None
 
-    def schreibe(self, **felder):
+    def schreibe(self, **felder: Any) -> None:
         """Hängt eine Zeile an. Wirft OSError, wenn es nicht geht."""
         felder.setdefault("zeit", datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
         puffer = io.StringIO()
@@ -469,7 +483,7 @@ class Protokoll:
             f.flush()
             os.fsync(f.fileno())
 
-    def lies(self):
+    def lies(self) -> tuple[list[dict[str, str]], str | None]:
         """-> (zeilen, fehler). Zeilen als dicts in Dateireihenfolge."""
         if not os.path.exists(self.pfad):
             return [], None
@@ -498,17 +512,19 @@ class Protokoll:
             zeilen.append(zeile)
         return zeilen, None
 
-    def staende(self):
+    def staende(self) -> Staende:
         """-> ({schluessel: [zeilen]}, {sha256: [zeilen]}, fehler), Zeilen in Dateireihenfolge."""
         zeilen, fehler = self.lies()
-        nach_nr, nach_sha = {}, {}
+        nach_nr: dict[str, list[dict[str, str]]] = {}
+        nach_sha: dict[str, list[dict[str, str]]] = {}
         for z in zeilen:
             nach_nr.setdefault(schluessel(z["rechnungsnummer"], z["rechnungsdatum"]), []).append(z)
             if z["sha256"]:
                 nach_sha.setdefault(z["sha256"], []).append(z)
         return nach_nr, nach_sha, fehler
 
-    def stand_von(self, rechnungsnummer, datum, sha256, staende=None):
+    def stand_von(self, rechnungsnummer: str, datum: str, sha256: str,
+                  staende: Staende | None = None) -> tuple[str, dict[str, str] | None]:
         """-> (status, zeile) aus dem Protokoll; status "" heißt: noch nie angefasst.
 
         Regel: Ging die Rechnung irgendwann einmal raus, bleibt sie "gesendet", auch wenn ein
