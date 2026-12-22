@@ -24,6 +24,7 @@ wenn im Fenster etwas markiert ist und sie etwas ausgeben wollen).
 Ab Python 3.9. Zusatzpakete: siehe requirements.txt.
 """
 import configparser
+import dataclasses
 import datetime
 import hashlib
 import hmac
@@ -38,7 +39,9 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import webbrowser
+from typing import Any
 
 VERSION = "1.11.4"
 GEPACKT = getattr(sys, "frozen", False)     # als Rechnungsversand.exe (PyInstaller)
@@ -62,6 +65,9 @@ MAX_PASSWORT = 200
 MAX_FEHL_FOLGE = 3        # so viele abgelehnte Mails hintereinander -> Versand anhalten
 MAX_PROJEKTE = 50         # gemerkte Rechnungsordner („Projekte“)
 TOKEN_MARKE = b'<meta name="rv-token" content="">'
+KEIN_ZUGANG = ("<!doctype html><meta charset=utf-8><title>Rechnungsversand</title><body style='font-family:"
+               "Segoe UI,sans-serif;padding:40px'><h2>Kein Zugang</h2><p>Bitte den Rechnungsversand über das "
+               "Symbol auf dem Desktop oder im Startmenü öffnen.</p></body>")
 SEITE = "Rechnungsversand.html"
 
 def wach_halten(an):
@@ -258,6 +264,28 @@ class Fehler(Exception):
     def __init__(self, status, text):
         Exception.__init__(self, text)
         self.status, self.text = status, text
+
+
+class Auslassen(Exception):
+    """Diese eine Rechnung geht nicht raus, der Lauf macht mit der nächsten weiter."""
+
+
+class Anhalten(Exception):
+    """Der Versand endet hier, der Rest bleibt liegen. Der Text steht danach in der Oberfläche."""
+
+
+@dataclasses.dataclass
+class Versandlauf:
+    """Was für einen Lauf fest steht, dazu die zwei Zähler, die ihn bremsen."""
+    sender: Any
+    einst: dict
+    ordner: str
+    text: dict
+    anpassungen: dict
+    erneut: Any
+    test: bool
+    im_paket: int = 0           # Mails seit der letzten langen Pause
+    fehl_folge: int = 0         # Ablehnungen hintereinander
 
 
 def jetzt():
@@ -1643,11 +1671,9 @@ class Kern:
         return ""
 
     def _lauf(self, auftrag, erneut, passwort, test, text, ordner, anpassungen=None):
-        anpassungen = anpassungen or {}
-        fehl_folge = 0
-        im_paket = 0        # Mails seit der letzten langen Pause
+        """Hintergrundfaden eines Versands. Endet immer in _lauf_beenden, egal was unterwegs passiert."""
         wach_halten(True)
-        e = self.einst
+        einst = self.einst
         sender = None
         schluss = ""
         try:
@@ -1658,128 +1684,15 @@ class Kern:
             except (versand.AnmeldeFehler, versand.VerbindungsFehler) as ex:
                 schluss = str(ex)
                 return
-            erste = True
-            for kennung, r in auftrag:
-                if not test and e["paket"] and im_paket >= e["paket"]:
-                    im_paket = 0
-                    fehler = self._paket_pause(sender, e["paket_pause"])
-                    if fehler:
-                        schluss = "%s Der Rest wurde nicht gesendet." % fehler
-                        break
-                elif not erste and e["pause"] > 0:
-                    self.abbruch.wait(e["pause"])   # Abbrechen weckt die Pause sofort
-                erste = False
-                if self.abbruch.is_set():   # nach der Pause prüfen, nicht davor
-                    schluss = "Abgebrochen. Der Rest wurde nicht gesendet."
-                    break
-                name, alt = r["name"], r["erg"]
-                roh, grund = rechnung_lesen.datei_bytes(os.path.join(ordner, name))
-                if roh is None:
-                    self._melde(name, "ausgelassen", "Datei nicht mehr lesbar: %s" % grund)
-                    continue
-                if hashlib.sha256(roh).hexdigest() != alt["sha256"]:
-                    self._melde(name, "ausgelassen", "Datei hat sich seit dem Einlesen geändert. Bitte neu einlesen.")
-                    continue
+            lauf = Versandlauf(sender, einst, ordner, text, anpassungen or {}, erneut, test)
+            for i, (kennung, r) in enumerate(auftrag):
+                self._pause_vor_mail(lauf, erste=i == 0)
                 try:
-                    anhang = self._anhang_bauen(r, roh)
-                except Exception as ex:  # noqa: BLE001 (nicht einbettbar heißt auslassen und melden)
-                    self._melde(name, "ausgelassen", "E-Rechnung ließ sich nicht einbetten (%s)" % type(ex).__name__)
-                    continue
-                if not test:
-                    probleme = self._endkontrolle(r, anhang)
-                    if probleme:
-                        self._melde(name, "ausgelassen", "Endkontrolle: " + "; ".join(probleme)[:400] +
-                                    ". Nichts gesendet – bitte neu einlesen und in der Vorschau prüfen.")
-                        continue
-                if test:
-                    kunde = r["kunde"] or {"anrede": kundentabelle.STANDARD_ANREDE, "name": "", "nr": alt["kundennummer"]}
-                    empfaenger, alle = [e["adresse"]], [e["adresse"]]
-                else:
-                    # Vor JEDER Mail frisch lesen: Wird die Tabelle während eines langen Laufs in Excel
-                    # geändert, geht die Rechnung nicht an eine Adresse, die niemand mehr gesehen hat.
-                    kunden, _p = kundentabelle.lies_kunden(self.kunden_pfad)
-                    kunde = kunden.get(alt["kundennummer"])
-                    if kunde != r["kunde"] or not kunde or not kunde["versand"]:
-                        self._melde(name, "ausgelassen", "Kundentabelle hat sich geändert. Bitte neu einlesen.")
-                        continue
-                    empfaenger = list(kunde["mails"])
-                    alle = empfaenger + kopie_empfaenger(e, empfaenger)
-                    try:
-                        stand, _z = self.protokoll.stand_von(alt["rechnungsnummer"], alt["datum"], alt["sha256"])
-                    except RuntimeError as ex:
-                        schluss = "%s Versand angehalten." % ex
-                        break
-                    if stand in versand.BLOCKIERT and kennung not in erneut:
-                        self._melde(name, "ausgelassen", "steht im Protokoll schon als %s" % stand)
-                        continue
-                    if r.get("nur_archiv") and kennung not in erneut:
-                        self._melde(name, "ausgelassen", "liegt schon im Archiv der gesendeten Rechnungen")
-                        continue
-                werte = versand.werte_fuer(alt, kunde, e["name"])
-                v_betreff, v_text, _angepasst = self._vorlage_fuer(alt, text, anpassungen)
-                betreff = versand.fuelle(v_betreff, werte)
-                if test:
-                    betreff = "[TEST] " + betreff
-                try:
-                    msg = versand.mail_bauen(e["name"], e["adresse"], empfaenger, betreff,
-                                             versand.fuelle(v_text, werte), anhang, name)
-                except ValueError as ex:
-                    self._melde(name, "ausgelassen", "Mail ließ sich nicht bauen: %s" % ex)
-                    continue
-                zeile = dict(rechnungsnummer=alt["rechnungsnummer"], rechnungsdatum=alt["datum"],
-                             kundennummer=alt["kundennummer"], kundenname=kunde["name"],
-                             empfaenger=", ".join(empfaenger), betrag=alt["betrag"], datei=name,
-                             sha256=alt["sha256"])
-                if self.abbruch.is_set():   # letzter Blick, bevor wirklich etwas rausgeht
-                    schluss = "Abgebrochen. Der Rest wurde nicht gesendet."
-                    break
-                if not test:
-                    try:
-                        self.protokoll.schreibe(status="begonnen", meldung="", **zeile)
-                    except OSError:
-                        schluss = "Das Versandprotokoll lässt sich nicht schreiben. Versand angehalten, bevor %s rausging." % name
-                        break
-                status, meldung = sender.senden(msg, e["adresse"], alle, empfaenger)
-                im_paket += 1
-                if r.get("ohne_er") and status == "gesendet":     # im Protokoll festhalten
-                    meldung = ("ohne E-Rechnung (beim Kunden ausgeschaltet)" if r.get("ohne_grund") == "kunde"
-                               else "ohne E-Rechnung (bestätigte Ausnahme)") + ("; " + meldung if meldung else "")
-                if not test:
-                    try:
-                        self.protokoll.schreibe(status=status, meldung=meldung, **zeile)
-                    except OSError:
-                        self._melde(name, "unklar", "Ausgang (%s) ließ sich nicht ins Protokoll schreiben" % status,
-                                    ", ".join(empfaenger))
-                        schluss = "Das Versandprotokoll lässt sich nicht schreiben. Versand angehalten."
-                        break
-                    if status == "gesendet":
-                        meldung = self._archiviere(name, anhang, alt["sha256"]) or meldung
-                mit_er = None
-                if status == "gesendet":       # am wirklich gesendeten Anhang ablesen, nicht an der Einstellung
-                    try:
-                        mit_er = bool(erechnung.lies_eingebettet(anhang))
-                    except Exception:  # noqa: BLE001 (Versand ist schon durch, hier geht es nur um die Anzeige)
-                        mit_er = None
-                self._melde(name, status, meldung, ", ".join(empfaenger), mit_er)
-                fehl_folge = fehl_folge + 1 if status == "fehlgeschlagen" else 0
-                if fehl_folge >= MAX_FEHL_FOLGE:
-                    # Manche Anbieter bremsen mit dauerhaften Fehlercodes (5xx). Nicht weiter gegen
-                    # das Konto anrennen (Sperrgefahr) – anhalten, der Rest kann später raus.
-                    schluss = ("%d Mails hintereinander abgelehnt (letzte Meldung: %s). Versand angehalten, damit das "
-                               "Mailkonto nicht gesperrt wird. Bitte die Meldungen prüfen und den Rest später senden – "
-                               "bereits gesendete gehen nicht doppelt raus." % (fehl_folge, meldung[:160]))
-                    break
-                if getattr(sender, "gebremst", False):
-                    schluss = ("Der Mailanbieter nimmt gerade keine weiteren Mails an (zu viele in kurzer Zeit). "
-                               "Versand angehalten – die restlichen Rechnungen bitte in etwa einer Stunde noch einmal senden. "
-                               "Bereits gesendete gehen dabei nicht doppelt raus. Meldung des Anbieters: %s" % meldung[:200])
-                    break
-                if not sender.verbunden():
-                    try:
-                        sender.verbinden()
-                    except (versand.AnmeldeFehler, versand.VerbindungsFehler) as ex:
-                        schluss = "%s Der Rest wurde nicht gesendet." % ex
-                        break
+                    self._sende_rechnung(lauf, kennung, r)
+                except Auslassen as ex:
+                    self._melde(r["name"], "ausgelassen", str(ex))
+        except Anhalten as ex:
+            schluss = str(ex)
         except Exception as ex:  # noqa: BLE001 (der Lauf muss sichtbar enden)
             schluss = "Unerwarteter Fehler (%s). Versand angehalten." % type(ex).__name__
             try:   # Stelle festhalten (ohne Variablen, also ohne Passwort)
@@ -1787,26 +1700,160 @@ class Kern:
                 with open(os.path.join(self.daten, "fehlerprotokoll.txt"), "a", encoding="utf-8") as f:
                     f.write("%s Version %s\n%s\n" % (jetzt(), VERSION, traceback.format_exc()))
             except OSError:
-                pass
+                pass    # die Meldung selbst steht trotzdem in der Oberfläche
         finally:
-            wach_halten(False)
-            if sender:
-                sender.schliessen()
-            if not test:
-                self._sperre_loesen()
-            with self.schloss:
-                # Erst neu einlesen, DANN "fertig" melden – so sieht niemand eine halb aufgebaute Liste.
-                try:
-                    self._einlesen()
-                except Fehler as ex:
-                    self.lese_fehler = ex.text
-                except Exception as ex:  # noqa: BLE001 (der Lauf muss sichtbar enden)
-                    self.lese_fehler = "Neu einlesen nach dem Versand ging nicht (%s)" % type(ex).__name__
-                self.lauf["fehler"] = schluss
-                self.lauf["ende"] = jetzt()
-                self.lauf["aktiv"] = False
-            if self.sicherer:
-                self.sicherer.anstossen()      # nach jedem Versand sofort doppelt sichern
+            self._lauf_beenden(sender, test, schluss)
+
+    def _lauf_beenden(self, sender, test, schluss):
+        wach_halten(False)
+        if sender:
+            sender.schliessen()
+        if not test:
+            self._sperre_loesen()
+        with self.schloss:
+            # Erst neu einlesen, DANN "fertig" melden – so sieht niemand eine halb aufgebaute Liste.
+            try:
+                self._einlesen()
+            except Fehler as ex:
+                self.lese_fehler = ex.text
+            except Exception as ex:  # noqa: BLE001 (der Lauf muss sichtbar enden)
+                self.lese_fehler = "Neu einlesen nach dem Versand ging nicht (%s)" % type(ex).__name__
+            self.lauf["fehler"] = schluss
+            self.lauf["ende"] = jetzt()
+            self.lauf["aktiv"] = False
+        if self.sicherer:
+            self.sicherer.anstossen()      # nach jedem Versand sofort doppelt sichern
+
+    def _pause_vor_mail(self, lauf, erste):
+        e = lauf.einst
+        if not lauf.test and e["paket"] and lauf.im_paket >= e["paket"]:
+            lauf.im_paket = 0
+            fehler = self._paket_pause(lauf.sender, e["paket_pause"])
+            if fehler:
+                raise Anhalten("%s Der Rest wurde nicht gesendet." % fehler)
+        elif not erste and e["pause"] > 0:
+            self.abbruch.wait(e["pause"])   # Abbrechen weckt die Pause sofort
+        self._abbruch_pruefen()             # nach der Pause prüfen, nicht davor
+
+    def _abbruch_pruefen(self):
+        if self.abbruch.is_set():
+            raise Anhalten("Abgebrochen. Der Rest wurde nicht gesendet.")
+
+    def _sende_rechnung(self, lauf, kennung, r):
+        """Eine Rechnung: frisch prüfen, "begonnen" ins Protokoll, senden, Ausgang ins Protokoll, archivieren."""
+        name, alt, e = r["name"], r["erg"], lauf.einst
+        anhang = self._anhang_frisch(lauf, r)
+        kunde, empfaenger, alle = self._empfaenger_frisch(lauf, kennung, r)
+        msg = self._mail_fuer(lauf, r, kunde, empfaenger, anhang)
+        zeile = dict(rechnungsnummer=alt["rechnungsnummer"], rechnungsdatum=alt["datum"],
+                     kundennummer=alt["kundennummer"], kundenname=kunde["name"],
+                     empfaenger=", ".join(empfaenger), betrag=alt["betrag"], datei=name,
+                     sha256=alt["sha256"])
+        self._abbruch_pruefen()             # letzter Blick, bevor wirklich etwas rausgeht
+        if not lauf.test:
+            try:
+                self.protokoll.schreibe(status="begonnen", meldung="", **zeile)
+            except OSError as ex:
+                raise Anhalten("Das Versandprotokoll lässt sich nicht schreiben. Versand angehalten, "
+                               "bevor %s rausging." % name) from ex
+        status, meldung = lauf.sender.senden(msg, e["adresse"], alle, empfaenger)
+        lauf.im_paket += 1
+        if r.get("ohne_er") and status == "gesendet":     # im Protokoll festhalten
+            meldung = ("ohne E-Rechnung (beim Kunden ausgeschaltet)" if r.get("ohne_grund") == "kunde"
+                       else "ohne E-Rechnung (bestätigte Ausnahme)") + ("; " + meldung if meldung else "")
+        if not lauf.test:
+            try:
+                self.protokoll.schreibe(status=status, meldung=meldung, **zeile)
+            except OSError as ex:
+                self._melde(name, "unklar", "Ausgang (%s) ließ sich nicht ins Protokoll schreiben" % status,
+                            ", ".join(empfaenger))
+                raise Anhalten("Das Versandprotokoll lässt sich nicht schreiben. Versand angehalten.") from ex
+            if status == "gesendet":
+                meldung = self._archiviere(name, anhang, alt["sha256"]) or meldung
+        mit_er = None
+        if status == "gesendet":       # am wirklich gesendeten Anhang ablesen, nicht an der Einstellung
+            try:
+                mit_er = bool(erechnung.lies_eingebettet(anhang))
+            except Exception:  # noqa: BLE001 (Versand ist schon durch, hier geht es nur um die Anzeige)
+                mit_er = None
+        self._melde(name, status, meldung, ", ".join(empfaenger), mit_er)
+        self._bremse_pruefen(lauf, status, meldung)
+
+    def _anhang_frisch(self, lauf, r):
+        """Die Datei noch einmal von der Platte lesen: Es geht nur raus, was beim Einlesen geprüft wurde."""
+        alt = r["erg"]
+        roh, grund = rechnung_lesen.datei_bytes(os.path.join(lauf.ordner, r["name"]))
+        if roh is None:
+            raise Auslassen("Datei nicht mehr lesbar: %s" % grund)
+        if hashlib.sha256(roh).hexdigest() != alt["sha256"]:
+            raise Auslassen("Datei hat sich seit dem Einlesen geändert. Bitte neu einlesen.")
+        try:
+            anhang = self._anhang_bauen(r, roh)
+        except Exception as ex:
+            raise Auslassen("E-Rechnung ließ sich nicht einbetten (%s)" % type(ex).__name__) from ex
+        if not lauf.test:
+            probleme = self._endkontrolle(r, anhang)
+            if probleme:
+                raise Auslassen("Endkontrolle: " + "; ".join(probleme)[:400] +
+                                ". Nichts gesendet – bitte neu einlesen und in der Vorschau prüfen.")
+        return anhang
+
+    def _empfaenger_frisch(self, lauf, kennung, r):
+        """-> (kunde, Kundenadressen, alle Adressen samt Kopien)."""
+        e, alt = lauf.einst, r["erg"]
+        if lauf.test:
+            kunde = r["kunde"] or {"anrede": kundentabelle.STANDARD_ANREDE, "name": "", "nr": alt["kundennummer"]}
+            return kunde, [e["adresse"]], [e["adresse"]]
+        # Vor JEDER Mail frisch lesen: Wird die Tabelle während eines langen Laufs in Excel
+        # geändert, geht die Rechnung nicht an eine Adresse, die niemand mehr gesehen hat.
+        kunden, _p = kundentabelle.lies_kunden(self.kunden_pfad)
+        kunde = kunden.get(alt["kundennummer"])
+        if kunde != r["kunde"] or not kunde or not kunde["versand"]:
+            raise Auslassen("Kundentabelle hat sich geändert. Bitte neu einlesen.")
+        empfaenger = list(kunde["mails"])
+        alle = empfaenger + kopie_empfaenger(e, empfaenger)
+        try:
+            stand, _z = self.protokoll.stand_von(alt["rechnungsnummer"], alt["datum"], alt["sha256"])
+        except RuntimeError as ex:
+            raise Anhalten("%s Versand angehalten." % ex) from ex
+        if stand in versand.BLOCKIERT and kennung not in lauf.erneut:
+            raise Auslassen("steht im Protokoll schon als %s" % stand)
+        if r.get("nur_archiv") and kennung not in lauf.erneut:
+            raise Auslassen("liegt schon im Archiv der gesendeten Rechnungen")
+        return kunde, empfaenger, alle
+
+    def _mail_fuer(self, lauf, r, kunde, empfaenger, anhang):
+        e = lauf.einst
+        werte = versand.werte_fuer(r["erg"], kunde, e["name"])
+        v_betreff, v_text, _angepasst = self._vorlage_fuer(r["erg"], lauf.text, lauf.anpassungen)
+        betreff = versand.fuelle(v_betreff, werte)
+        if lauf.test:
+            betreff = "[TEST] " + betreff
+        try:
+            return versand.mail_bauen(e["name"], e["adresse"], empfaenger, betreff,
+                                      versand.fuelle(v_text, werte), anhang, r["name"])
+        except ValueError as ex:
+            raise Auslassen("Mail ließ sich nicht bauen: %s" % ex) from ex
+
+    @staticmethod
+    def _bremse_pruefen(lauf, status, meldung):
+        """Nach jeder Mail: anhalten, wenn der Anbieter bremst, und eine abgerissene Verbindung erneuern."""
+        lauf.fehl_folge = lauf.fehl_folge + 1 if status == "fehlgeschlagen" else 0
+        if lauf.fehl_folge >= MAX_FEHL_FOLGE:
+            # Manche Anbieter bremsen mit dauerhaften Fehlercodes (5xx). Nicht weiter gegen
+            # das Konto anrennen (Sperrgefahr) – anhalten, der Rest kann später raus.
+            raise Anhalten("%d Mails hintereinander abgelehnt (letzte Meldung: %s). Versand angehalten, damit das "
+                           "Mailkonto nicht gesperrt wird. Bitte die Meldungen prüfen und den Rest später senden – "
+                           "bereits gesendete gehen nicht doppelt raus." % (lauf.fehl_folge, meldung[:160]))
+        if getattr(lauf.sender, "gebremst", False):
+            raise Anhalten("Der Mailanbieter nimmt gerade keine weiteren Mails an (zu viele in kurzer Zeit). "
+                           "Versand angehalten – die restlichen Rechnungen bitte in etwa einer Stunde noch einmal senden. "
+                           "Bereits gesendete gehen dabei nicht doppelt raus. Meldung des Anbieters: %s" % meldung[:200])
+        if not lauf.sender.verbunden():
+            try:
+                lauf.sender.verbinden()
+            except (versand.AnmeldeFehler, versand.VerbindungsFehler) as ex:
+                raise Anhalten("%s Der Rest wurde nicht gesendet." % ex) from ex
 
     @staticmethod
     def _anhang_bauen(r, roh):
@@ -2093,271 +2140,343 @@ class Kern:
             }
 
 
-def baue_handler(kern, token, port):
-    erlaubt = ("%s:%d" % (HOST, port), "localhost:%d" % port)
-    token_b = token.encode("ascii")
+# ---------- Schnittstelle der Seite ----------
+# Je Weg eine kleine Funktion (kern, obj) -> Antwort. None heißt {"ok": true}. Was nicht hier steht, gibt 404.
+API = {}
 
-    class Handler(http.server.BaseHTTPRequestHandler):
-        server_version = "Rechnungsversand"
-        sys_version = ""
-        timeout = 15
 
-        def log_message(self, fmt, *args):
-            pass
+def weg(pfad):
+    def eintragen(f):
+        API[pfad] = f
+        return f
+    return eintragen
 
-        def _antwort(self, status, body, typ):
-            self.send_response(status)
-            self.send_header("Content-Type", typ)
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Referrer-Policy", "no-referrer")
-            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
-            self.send_header("X-Frame-Options", "DENY")
-            self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(body)
 
-        def _json(self, status, obj):
-            self._antwort(status, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
-                          "application/json; charset=utf-8")
+def _zeilennummer(obj, pflicht):
+    zeile = obj.get("zeile")
+    if zeile is None and not pflicht:
+        return None
+    if not isinstance(zeile, int) or isinstance(zeile, bool):
+        raise Fehler(400, "Angaben ungültig.")
+    return zeile
 
-        def _pruefe(self, api):
-            host = self.headers.get("Host", "")
-            if host not in erlaubt:
-                raise Fehler(403, "falscher Host")
-            o = self.headers.get("Origin")
-            if o is not None and o != "http://" + host:
+
+@weg("/api/ordner-oeffnen")
+def _api_ordner_oeffnen(kern, obj):
+    kern.ordner_oeffnen(obj.get("was"))
+
+
+@weg("/api/sicherung")
+def _api_sicherung(kern, obj):
+    return {"ok": True, "datei": kern.sicherung()}
+
+
+@weg("/api/sicherung-ort")
+def _api_sicherung_ort(kern, obj):
+    return {"ok": True, "gewaehlt": kern.sicherung_ort()}
+
+
+@weg("/api/sicherung-jetzt")
+def _api_sicherung_jetzt(kern, obj):
+    return {"ok": True, "alles": kern.sicherung_jetzt()}
+
+
+@weg("/api/einrichtung")
+def _api_einrichtung(kern, obj):
+    kern.einrichtung_setzen(obj.get("schritt"), obj.get("fertig"))
+
+
+@weg("/api/kunde")
+def _api_kunde(kern, obj):
+    kern.kunde_speichern(_zeilennummer(obj, pflicht=False), str(obj.get("alt_nr", "")), obj.get("kunde"),
+                         obj.get("vorher"))
+
+
+@weg("/api/kunde-loeschen")
+def _api_kunde_loeschen(kern, obj):
+    kern.kunde_loeschen(_zeilennummer(obj, pflicht=True), str(obj.get("alt_nr", "")), obj.get("vorher"))
+
+
+@weg("/api/erechnung")
+def _api_erechnung(kern, obj):
+    kern.erechnung_speichern(obj.get("pflicht"), obj.get("ersetzen"), obj.get("ust_id"), obj.get("null_grund"),
+                             obj.get("null_kategorie"), obj.get("handelsregister"))
+
+
+@weg("/api/einstellungen")
+def _api_einstellungen(kern, obj):
+    kern.einstellungen_speichern(obj.get("name"), obj.get("adresse"), obj.get("kopie"),
+                                 obj.get("server"), obj.get("port"), obj.get("sicherheit"),
+                                 obj.get("kopie_an"), obj.get("paket"), obj.get("paket_pause"))
+
+
+@weg("/api/ordner-waehlen")
+def _api_ordner_waehlen(kern, obj):
+    return {"ok": True, "gewaehlt": kern.ordner_waehlen()}
+
+
+@weg("/api/einlesen")
+def _api_einlesen(kern, obj):
+    kern.einlesen()
+
+
+@weg("/api/mailtext")
+def _api_mailtext(kern, obj):
+    kern.mailtext_speichern(obj.get("betreff"), obj.get("text"))
+
+
+@weg("/api/anmelden")
+def _api_anmelden(kern, obj):
+    kern.anmeldung_starten(obj.get("anbieter"))
+
+
+@weg("/api/abmelden")
+def _api_abmelden(kern, obj):
+    kern.abmelden()
+
+
+@weg("/api/problem-melden")
+def _api_problem_melden(kern, obj):
+    kern.problem_melden(obj.get("text"), obj.get("kontakt"), obj.get("technik"), obj.get("passwort"))
+
+
+@weg("/api/technik")
+def _api_technik(kern, obj):
+    return {"text": kern.technik_text()}
+
+
+@weg("/api/vorschau")
+def _api_vorschau(kern, obj):
+    return kern.vorschau(obj.get("id"))
+
+
+@weg("/api/ohne-erechnung")
+def _api_ohne_erechnung(kern, obj):
+    kern.ohne_erechnung_setzen(obj.get("id"), obj.get("an"))
+
+
+@weg("/api/mail-anpassen")
+def _api_mail_anpassen(kern, obj):
+    kern.mail_anpassen(obj.get("id"), obj.get("betreff"), obj.get("text"))
+
+
+@weg("/api/vorschau-pdf")
+def _api_vorschau_pdf(kern, obj):
+    kern.vorschau_pdf_oeffnen(obj.get("id"))
+
+
+@weg("/api/archiv-pdf")
+def _api_archiv_pdf(kern, obj):
+    kern.archiv_pdf_oeffnen(obj.get("id"))
+
+
+@weg("/api/projekt")
+def _api_projekt(kern, obj):
+    aktion = obj.get("aktion")
+    if aktion == "anlegen":
+        kern.projekt_anlegen(obj.get("name"), obj.get("mitnehmen") is True)
+        return {"ok": True, "kopiert": kern.projekt_kopiert}
+    if aktion == "waehlen":
+        kern.projekt_waehlen(obj.get("pfad"))
+    elif aktion == "umbenennen":
+        kern.projekt_umbenennen(obj.get("pfad"), obj.get("name"))
+    elif aktion == "entfernen":
+        kern.projekt_entfernen(obj.get("pfad"))
+    else:
+        raise Fehler(400, "Angaben ungültig.")
+    return None
+
+
+@weg("/api/senden")
+def _api_senden(kern, obj):
+    kern.senden_starten(obj.get("ids"), obj.get("erneut", []), obj.get("passwort"), obj.get("test") is True)
+
+
+@weg("/api/abbrechen")
+def _api_abbrechen(kern, obj):
+    kern.abbruch.set()
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    """Prüft Herkunft und Schlüssel jeder Anfrage. baue_handler() bindet Kern, Token und Port daran."""
+    server_version = "Rechnungsversand"
+    sys_version = ""
+    timeout = 15
+    kern = None
+    token = ""
+    token_b = b""
+    erlaubt = ()
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _antwort(self, status, body, typ):
+        self.send_response(status)
+        self.send_header("Content-Type", typ)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("X-Frame-Options", "DENY")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, status, obj):
+        self._antwort(status, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
+                      "application/json; charset=utf-8")
+
+    def _pruefe(self, api):
+        host = self.headers.get("Host", "")
+        if host not in self.erlaubt:
+            raise Fehler(403, "falscher Host")
+        o = self.headers.get("Origin")
+        if o is not None and o != "http://" + host:
+            raise Fehler(403, "fremde Herkunft")
+        sfs = self.headers.get("Sec-Fetch-Site")
+        if api:
+            if sfs is not None and sfs != "same-origin":
                 raise Fehler(403, "fremde Herkunft")
-            sfs = self.headers.get("Sec-Fetch-Site")
-            if api:
-                if sfs is not None and sfs != "same-origin":
-                    raise Fehler(403, "fremde Herkunft")
-                t = self.headers.get("X-RV-Token", "").encode("utf-8", "surrogateescape")
-                if not secrets.compare_digest(t, token_b):
-                    raise Fehler(403, "Token fehlt oder falsch. Seite neu laden.")
-            elif sfs not in (None, "none", "same-origin"):
-                raise Fehler(403, "fremde Herkunft")
+            t = self.headers.get("X-RV-Token", "").encode("utf-8", "surrogateescape")
+            if not secrets.compare_digest(t, self.token_b):
+                raise Fehler(403, "Token fehlt oder falsch. Seite neu laden.")
+        elif sfs not in (None, "none", "same-origin"):
+            raise Fehler(403, "fremde Herkunft")
 
-        def _rest_lesen(self):
-            """Ungelesenen (kleinen) Anfrage-Inhalt abholen, bevor eine Ablehnung rausgeht. Sonst setzt Windows
-            die Verbindung hart zurück und der Browser sieht statt der Meldung nur einen Verbindungsabbruch."""
-            if getattr(self, "_gelesen", False) or self.command != "POST":
-                return
-            self._gelesen = True
-            try:
-                laenge = int(self.headers.get("Content-Length", "0"))
-                if 0 < laenge <= MAX_ANFRAGE:
-                    self.rfile.read(laenge)
-            except (ValueError, OSError):
-                pass
+    def _rest_lesen(self):
+        """Ungelesenen (kleinen) Anfrage-Inhalt abholen, bevor eine Ablehnung rausgeht. Sonst setzt Windows
+        die Verbindung hart zurück und der Browser sieht statt der Meldung nur einen Verbindungsabbruch."""
+        if getattr(self, "_gelesen", False) or self.command != "POST":
+            return
+        self._gelesen = True
+        try:
+            laenge = int(self.headers.get("Content-Length", "0"))
+            if 0 < laenge <= MAX_ANFRAGE:
+                self.rfile.read(laenge)
+        except (ValueError, OSError):
+            pass    # die Ablehnung geht trotzdem raus
 
-        def _sicher(self, arbeit):
-            self._gelesen = False
-            try:
-                arbeit()
-            except Fehler as e:
-                self._rest_lesen()
-                self._json(e.status, {"fehler": e.text})
-            except OSError as e:
-                self._json(507, {"fehler": "Platte: %s" % (e.strerror or type(e).__name__)[:160]})
-            except Exception as e:  # noqa: BLE001 (letzte Schranke der Schnittstelle, Antwort statt Abbruch)
-                self._json(500, {"fehler": "interner Fehler (%s)" % type(e).__name__})
+    def _sicher(self, arbeit):
+        self._gelesen = False
+        try:
+            arbeit()
+        except Fehler as e:
+            self._rest_lesen()
+            self._json(e.status, {"fehler": e.text})
+        except OSError as e:
+            self._json(507, {"fehler": "Platte: %s" % (e.strerror or type(e).__name__)[:160]})
+        except Exception as e:  # noqa: BLE001 (letzte Schranke der Schnittstelle, Antwort statt Abbruch)
+            self._json(500, {"fehler": "interner Fehler (%s)" % type(e).__name__})
 
-        def do_GET(self):
-            self._sicher(self._get)
+    def do_GET(self):
+        self._sicher(self._get)
 
-        def do_HEAD(self):
-            self._sicher(self._get)
+    def do_HEAD(self):
+        self._sicher(self._get)
 
-        def do_POST(self):
-            self._sicher(self._post)
+    def do_POST(self):
+        self._sicher(self._post)
 
-        def _cookie_ok(self):
-            for teil in (self.headers.get("Cookie") or "").split(";"):
-                name, _, wert = teil.strip().partition("=")
-                if name == "rv" and secrets.compare_digest(wert.encode("utf-8", "surrogateescape"), token_b):
-                    return True
-            return False
+    def _cookie_ok(self):
+        for teil in (self.headers.get("Cookie") or "").split(";"):
+            name, _, wert = teil.strip().partition("=")
+            if name == "rv" and secrets.compare_digest(wert.encode("utf-8", "surrogateescape"), self.token_b):
+                return True
+        return False
 
-        def _get(self):
-            import urllib.parse
-            teile = urllib.parse.urlsplit(self.path)
-            if teile.path == "/":
-                # Die Seite enthält den API-Schlüssel. Sie gibt es NUR für das Fenster, das das Programm selbst
-                # öffnet (Einmal-Link ?zugang=… -> Cookie). Andere Programme / andere Windows-Benutzer auf dem
-                # PC bekommen 403 und damit nie den Schlüssel.
-                self._pruefe(False)
-                zugang_q = urllib.parse.parse_qs(teile.query).get("zugang", [""])[0]
-                if zugang_q:
-                    if not secrets.compare_digest(zugang_q.encode("utf-8", "surrogateescape"), token_b):
-                        raise Fehler(403, "kein Zugang")
-                    self.send_response(303)
-                    self.send_header("Location", "/")
-                    self.send_header("Set-Cookie", "rv=%s; HttpOnly; SameSite=Strict; Path=/" % token)
-                    self.send_header("Cache-Control", "no-store")
-                    self.send_header("Content-Length", "0")
-                    self.end_headers()
-                    return
-                if teile.query or not self._cookie_ok():
-                    roh = ("<!doctype html><meta charset=utf-8><title>Rechnungsversand</title><body style='font-family:"
-                           "Segoe UI,sans-serif;padding:40px'><h2>Kein Zugang</h2><p>Bitte den Rechnungsversand über das "
-                           "Symbol auf dem Desktop oder im Startmenü öffnen.</p></body>").encode()
-                    self._antwort(403, roh, "text/html; charset=utf-8")
-                    return
-                with open(os.path.join(ORDNER, SEITE), "rb") as f:
-                    html = f.read()
-                if html.count(TOKEN_MARKE) != 1:
-                    raise Fehler(500, "%s hat keine Token-Stelle" % SEITE)
-                self._antwort(200, html.replace(
-                    TOKEN_MARKE, b'<meta name="rv-token" content="' + token_b + b'">'), "text/html; charset=utf-8")
-            elif self.path == "/api/stand":
-                self._pruefe(True)
-                kern.letzter_kontakt = time.time()
-                self._json(200, kern.stand())
-            elif self.path == "/symbol.ico":
-                self._pruefe(False)
-                with open(os.path.join(ORDNER, "symbol.ico"), "rb") as f:
-                    self._antwort(200, f.read(), "image/x-icon")
-            else:
-                raise Fehler(404, "nicht gefunden")
-
-        def _koerper(self):
-            if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
-                raise Fehler(415, "nur JSON")
-            try:
-                laenge = int(self.headers.get("Content-Length", ""))
-            except ValueError:
-                raise Fehler(411, "Länge fehlt") from None
-            if not 0 <= laenge <= MAX_ANFRAGE:
-                raise Fehler(413, "Anfrage zu groß")
-            self._gelesen = True
-            try:
-                obj = json.loads(self.rfile.read(laenge).decode("utf-8")) if laenge else {}
-            except (ValueError, UnicodeDecodeError):
-                raise Fehler(400, "kein gültiges JSON") from None
-            if not isinstance(obj, dict):
-                raise Fehler(400, "kein gültiges JSON")
-            return obj
-
-        def _post(self):
-            wege = ("/api/ordner-waehlen", "/api/einlesen", "/api/mailtext",
-                    "/api/senden", "/api/abbrechen", "/api/puls", "/api/kunde", "/api/kunde-loeschen",
-                    "/api/einstellungen", "/api/ordner-oeffnen", "/api/sicherung", "/api/erechnung",
-                    "/api/anmelden", "/api/abmelden", "/api/problem-melden", "/api/technik",
-                    "/api/vorschau", "/api/vorschau-pdf", "/api/archiv-pdf", "/api/mail-anpassen", "/api/ohne-erechnung",
-                    "/api/projekt", "/api/sicherung-ort", "/api/sicherung-jetzt", "/api/einrichtung")
-            if self.path == "/api/tschuess":
-                # Fenster wird geschlossen (sendBeacon, ohne Token). Nur von der eigenen Seite.
-                self._pruefe(False)
-                if self.headers.get("Sec-Fetch-Site") != "same-origin":
-                    raise Fehler(403, "fremde Herkunft")
-                kern.tschuess = time.time()
-                self._json(200, {"ok": True})
-                return
-            if self.path not in wege:
-                raise Fehler(404, "nicht gefunden")
+    def _get(self):
+        teile = urllib.parse.urlsplit(self.path)
+        if teile.path == "/":
+            self._seite(teile.query)
+        elif self.path == "/api/stand":
             self._pruefe(True)
-            kern.letzter_kontakt = time.time()
-            obj = self._koerper()
-            if self.path == "/api/puls":
-                # Ein zweiter Programmstart fragt mit einer Zufallszahl nach: Nur der echte Dienst kennt
-                # den Schlüssel und kann den Beweis bilden (kein fremdes Programm auf dem alten Port).
-                nonce = self.headers.get("X-RV-Nonce", "")
-                if nonce and re.match(r"^[A-Za-z0-9_-]{16,64}$", nonce):
-                    self._json(200, {"ok": True, "beweis": sitzungs_beweis(token, nonce)})
-                else:
-                    self._json(200, {"ok": True})
-            elif self.path == "/api/ordner-oeffnen":
-                kern.ordner_oeffnen(obj.get("was"))
-                self._json(200, {"ok": True})
-            elif self.path == "/api/sicherung":
-                self._json(200, {"ok": True, "datei": kern.sicherung()})
-            elif self.path == "/api/sicherung-ort":
-                self._json(200, {"ok": True, "gewaehlt": kern.sicherung_ort()})
-            elif self.path == "/api/sicherung-jetzt":
-                self._json(200, {"ok": True, "alles": kern.sicherung_jetzt()})
-            elif self.path == "/api/einrichtung":
-                kern.einrichtung_setzen(obj.get("schritt"), obj.get("fertig"))
-                self._json(200, {"ok": True})
-            elif self.path == "/api/kunde":
-                zeile = obj.get("zeile")
-                if zeile is not None and (not isinstance(zeile, int) or isinstance(zeile, bool)):
-                    raise Fehler(400, "Angaben ungültig.")
-                kern.kunde_speichern(zeile, str(obj.get("alt_nr", "")), obj.get("kunde"), obj.get("vorher"))
-                self._json(200, {"ok": True})
-            elif self.path == "/api/kunde-loeschen":
-                zeile = obj.get("zeile")
-                if not isinstance(zeile, int) or isinstance(zeile, bool):
-                    raise Fehler(400, "Angaben ungültig.")
-                kern.kunde_loeschen(zeile, str(obj.get("alt_nr", "")), obj.get("vorher"))
-                self._json(200, {"ok": True})
-            elif self.path == "/api/erechnung":
-                kern.erechnung_speichern(obj.get("pflicht"), obj.get("ersetzen"), obj.get("ust_id"), obj.get("null_grund"),
-                                         obj.get("null_kategorie"), obj.get("handelsregister"))
-                self._json(200, {"ok": True})
-            elif self.path == "/api/einstellungen":
-                kern.einstellungen_speichern(obj.get("name"), obj.get("adresse"), obj.get("kopie"),
-                                             obj.get("server"), obj.get("port"), obj.get("sicherheit"),
-                                             obj.get("kopie_an"), obj.get("paket"), obj.get("paket_pause"))
-                self._json(200, {"ok": True})
-            elif self.path == "/api/ordner-waehlen":
-                gewaehlt = kern.ordner_waehlen()
-                self._json(200, {"ok": True, "gewaehlt": gewaehlt})
-            elif self.path == "/api/einlesen":
-                kern.einlesen()
-                self._json(200, {"ok": True})
-            elif self.path == "/api/mailtext":
-                kern.mailtext_speichern(obj.get("betreff"), obj.get("text"))
-                self._json(200, {"ok": True})
-            elif self.path == "/api/anmelden":
-                kern.anmeldung_starten(obj.get("anbieter"))
-                self._json(200, {"ok": True})
-            elif self.path == "/api/abmelden":
-                kern.abmelden()
-                self._json(200, {"ok": True})
-            elif self.path == "/api/problem-melden":
-                kern.problem_melden(obj.get("text"), obj.get("kontakt"), obj.get("technik"), obj.get("passwort"))
-                self._json(200, {"ok": True})
-            elif self.path == "/api/technik":
-                self._json(200, {"text": kern.technik_text()})
-            elif self.path == "/api/vorschau":
-                self._json(200, kern.vorschau(obj.get("id")))
-            elif self.path == "/api/ohne-erechnung":
-                kern.ohne_erechnung_setzen(obj.get("id"), obj.get("an"))
-                self._json(200, {"ok": True})
-            elif self.path == "/api/mail-anpassen":
-                kern.mail_anpassen(obj.get("id"), obj.get("betreff"), obj.get("text"))
-                self._json(200, {"ok": True})
-            elif self.path == "/api/vorschau-pdf":
-                kern.vorschau_pdf_oeffnen(obj.get("id"))
-                self._json(200, {"ok": True})
-            elif self.path == "/api/archiv-pdf":
-                kern.archiv_pdf_oeffnen(obj.get("id"))
-                self._json(200, {"ok": True})
-            elif self.path == "/api/projekt":
-                aktion, antwort = obj.get("aktion"), {"ok": True}
-                if aktion == "anlegen":
-                    kern.projekt_anlegen(obj.get("name"), obj.get("mitnehmen") is True)
-                    antwort["kopiert"] = kern.projekt_kopiert
-                elif aktion == "waehlen":
-                    kern.projekt_waehlen(obj.get("pfad"))
-                elif aktion == "umbenennen":
-                    kern.projekt_umbenennen(obj.get("pfad"), obj.get("name"))
-                elif aktion == "entfernen":
-                    kern.projekt_entfernen(obj.get("pfad"))
-                else:
-                    raise Fehler(400, "Angaben ungültig.")
-                self._json(200, antwort)
-            elif self.path == "/api/senden":
-                kern.senden_starten(obj.get("ids"), obj.get("erneut", []), obj.get("passwort"),
-                                    obj.get("test") is True)
-                self._json(200, {"ok": True})
-            elif self.path == "/api/abbrechen":
-                kern.abbruch.set()
-                self._json(200, {"ok": True})
+            self.kern.letzter_kontakt = time.time()
+            self._json(200, self.kern.stand())
+        elif self.path == "/symbol.ico":
+            self._pruefe(False)
+            with open(os.path.join(ORDNER, "symbol.ico"), "rb") as f:
+                self._antwort(200, f.read(), "image/x-icon")
+        else:
+            raise Fehler(404, "nicht gefunden")
 
-    return Handler
+    def _seite(self, abfrage):
+        """Die Seite enthält den API-Schlüssel. Sie gibt es NUR für das Fenster, das das Programm selbst
+        öffnet (Einmal-Link ?zugang=… -> Cookie). Andere Programme / andere Windows-Benutzer auf dem
+        PC bekommen 403 und damit nie den Schlüssel."""
+        self._pruefe(False)
+        zugang_q = urllib.parse.parse_qs(abfrage).get("zugang", [""])[0]
+        if zugang_q:
+            if not secrets.compare_digest(zugang_q.encode("utf-8", "surrogateescape"), self.token_b):
+                raise Fehler(403, "kein Zugang")
+            self.send_response(303)
+            self.send_header("Location", "/")
+            self.send_header("Set-Cookie", "rv=%s; HttpOnly; SameSite=Strict; Path=/" % self.token)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if abfrage or not self._cookie_ok():
+            self._antwort(403, KEIN_ZUGANG.encode(), "text/html; charset=utf-8")
+            return
+        with open(os.path.join(ORDNER, SEITE), "rb") as f:
+            html = f.read()
+        if html.count(TOKEN_MARKE) != 1:
+            raise Fehler(500, "%s hat keine Token-Stelle" % SEITE)
+        self._antwort(200, html.replace(
+            TOKEN_MARKE, b'<meta name="rv-token" content="' + self.token_b + b'">'), "text/html; charset=utf-8")
+
+    def _koerper(self):
+        if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
+            raise Fehler(415, "nur JSON")
+        try:
+            laenge = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            raise Fehler(411, "Länge fehlt") from None
+        if not 0 <= laenge <= MAX_ANFRAGE:
+            raise Fehler(413, "Anfrage zu groß")
+        self._gelesen = True
+        try:
+            obj = json.loads(self.rfile.read(laenge).decode("utf-8")) if laenge else {}
+        except (ValueError, UnicodeDecodeError):
+            raise Fehler(400, "kein gültiges JSON") from None
+        if not isinstance(obj, dict):
+            raise Fehler(400, "kein gültiges JSON")
+        return obj
+
+    def _post(self):
+        if self.path == "/api/tschuess":
+            # Fenster wird geschlossen (sendBeacon, ohne Token). Nur von der eigenen Seite.
+            self._pruefe(False)
+            if self.headers.get("Sec-Fetch-Site") != "same-origin":
+                raise Fehler(403, "fremde Herkunft")
+            self.kern.tschuess = time.time()
+            self._json(200, {"ok": True})
+            return
+        if self.path != "/api/puls" and self.path not in API:
+            raise Fehler(404, "nicht gefunden")
+        self._pruefe(True)
+        self.kern.letzter_kontakt = time.time()
+        obj = self._koerper()
+        if self.path == "/api/puls":
+            self._json(200, self._puls())
+            return
+        antwort = API[self.path](self.kern, obj)
+        self._json(200, {"ok": True} if antwort is None else antwort)
+
+    def _puls(self):
+        """Ein zweiter Programmstart fragt mit einer Zufallszahl nach: Nur der echte Dienst kennt
+        den Schlüssel und kann den Beweis bilden (kein fremdes Programm auf dem alten Port)."""
+        nonce = self.headers.get("X-RV-Nonce", "")
+        if nonce and re.match(r"^[A-Za-z0-9_-]{16,64}$", nonce):
+            return {"ok": True, "beweis": sitzungs_beweis(self.token, nonce)}
+        return {"ok": True}
+
+
+def baue_handler(kern, token, port):
+    return type("GebundenerHandler", (Handler,), {
+        "kern": kern, "token": token, "token_b": token.encode("ascii"),
+        "erlaubt": ("%s:%d" % (HOST, port), "localhost:%d" % port)})
 
 
 class Server(http.server.ThreadingHTTPServer):

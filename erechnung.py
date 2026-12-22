@@ -357,6 +357,240 @@ def _menge_text(menge):
     return format(menge.normalize(), "f")
 
 
+def _sub(eltern, tag, text=None, **attr):
+    from lxml import etree
+    ns, name = tag.split(":")
+    el = etree.SubElement(eltern, "{%s}%s" % (NS[ns], name), **attr)
+    if text is not None:
+        el.text = str(text)
+    return el
+
+
+def _datum(eltern, tag, ttmmjjjj):
+    _sub(_sub(eltern, tag), "udt:DateTimeString", _datum_102(ttmmjjjj), format="102")
+
+
+def _betrag(x):
+    return "%.2f" % x
+
+
+def _vorab_fehler(erg, null_grund, null_kategorie, handelsregister):
+    """Was schon vor dem Bauen gegen eine E-Rechnung spricht. Leere Liste = nichts."""
+    d = erg.get("details")
+    if not d:
+        return ["keine Einzelpositionen lesbar – E-Rechnung kann nicht erzeugt werden"]
+    if erg.get("erechnung_fehler"):
+        return list(erg["erechnung_fehler"])
+    null_typen = _null_typen(d)
+    if null_typen and not null_grund:
+        namen = sorted({p["bezeichnung"] for p in d["positionen"] if p["typ"] in null_typen})
+        return ["Positionen mit 0 %% Steuer (%s): Für die E-Rechnung fehlt der Befreiungsgrund. Bitte unter "
+                "Einstellungen → E-Rechnung eintragen (mit dem Steuerberater abklären)." % ", ".join(namen)[:120]]
+    if null_typen and null_kategorie == "O":
+        # Norm (BR-O-11 bis 14): Eine Rechnung mit "nicht steuerbar" darf keine anderen Steuerarten enthalten.
+        if any(d["raten"].get(t) != 0 for t in d["mwst"]):
+            return ["Die Rechnung enthält 0 %-Positionen (z. B. Lotto) UND normal besteuerte Waren. Als „nicht "
+                    "steuerbar“ erlaubt die Norm das nur auf getrennten Rechnungen. Diese Rechnung bitte in der Kasse "
+                    "getrennt abrechnen oder unter „Optionen…“ ohne E-Rechnung senden. Ob stattdessen „steuerfrei“ "
+                    "zutrifft, ist eine steuerliche Frage – bitte nur nach Rücksprache mit dem Steuerberater umstellen."]
+        if not handelsregister:
+            return ["Für „nicht steuerbar“ braucht die E-Rechnung die Handelsregisternummer der Station "
+                    "(Einstellungen → E-Rechnung), weil dann keine USt-IdNr. drinstehen darf (Regeln BR-O-02, BR-CO-26)."]
+    if erg.get("betrag", "").startswith("-"):
+        return ["Gutschrift (negativer Betrag): als E-Rechnung bitte eine Gutschrift aus der Kasse verwenden"]
+    return []
+
+
+def _null_typen(d):
+    return [t for t in d["mwst"] if d["raten"].get(t) == 0]
+
+
+def _kategorie(d, typ, null_kategorie):
+    return null_kategorie if d["raten"].get(typ) == 0 else "S"
+
+
+def _baue_kopf(wurzel, erg):
+    ctx = _sub(wurzel, "rsm:ExchangedDocumentContext")
+    _sub(_sub(ctx, "ram:GuidelineSpecifiedDocumentContextParameter"), "ram:ID", "urn:cen.eu:en16931:2017")
+    doc = _sub(wurzel, "rsm:ExchangedDocument")
+    _sub(doc, "ram:ID", erg["rechnungsnummer_anzeige"])
+    _sub(doc, "ram:TypeCode", "380")
+    _datum(doc, "ram:IssueDateTime", erg["datum"])
+    _sub(_sub(doc, "ram:IncludedNote"), "ram:Content",
+         "Art, Menge und Zeitpunkt der Leistung laut Lieferschein-Positionen (Beleg-Nr. je Position).")
+
+
+def _leistungstag(tag, ende):
+    """Positionen tragen nur Tag.Monat. Jahr: bis zum Ende des Leistungszeitraums dieses Jahr, danach das
+    Vorjahr. ende (TT.MM.JJJJ) ist ohne Zeitraum das Rechnungsdatum (keine Leistung in der Zukunft).
+    ValueError, wenn es den Tag nicht gibt."""
+    t, monat = int(tag[:2]), int(tag[3:5])
+    jahr = int(ende[-4:]) - (0 if monat <= int(ende[3:5]) else 1)
+    text = "%02d.%02d.%d" % (t, monat, jahr)
+    datetime.datetime.strptime(text, "%d.%m.%Y")
+    return text
+
+
+def _baue_position(tx, nr, p, netto, tag, kategorie, satz):
+    li = _sub(tx, "ram:IncludedSupplyChainTradeLineItem")
+    dok = _sub(li, "ram:AssociatedDocumentLineDocument")
+    _sub(dok, "ram:LineID", nr)
+    _sub(_sub(dok, "ram:IncludedNote"), "ram:Content", "Beleg %s" % p["beleg"])
+    prod = _sub(li, "ram:SpecifiedTradeProduct")
+    if p["artnr"]:
+        _sub(prod, "ram:SellerAssignedID", p["artnr"])
+    _sub(prod, "ram:Name", p["bezeichnung"])
+    menge = p["menge"]
+    preis = (netto / menge).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP) if menge else Decimal(0)
+    # Preise sind nie negativ (BR-27): Rücknahme/Rabatt = negative Menge mit positivem Preis
+    menge_xml = abs(menge) if netto >= 0 else -abs(menge)
+    vereinb = _sub(li, "ram:SpecifiedLineTradeAgreement")
+    _sub(_sub(vereinb, "ram:NetPriceProductTradePrice"), "ram:ChargeAmount", "%.4f" % abs(preis))
+    _sub(_sub(li, "ram:SpecifiedLineTradeDelivery"), "ram:BilledQuantity", _menge_text(menge_xml), unitCode="C62")
+    abr = _sub(li, "ram:SpecifiedLineTradeSettlement")
+    st = _sub(abr, "ram:ApplicableTradeTax")
+    _sub(st, "ram:TypeCode", "VAT")
+    _sub(st, "ram:CategoryCode", kategorie)
+    if kategorie != "O":       # "nicht steuerbar" hat keinen Steuersatz (BR-O-05)
+        _sub(st, "ram:RateApplicablePercent", "%.2f" % satz)
+    per = _sub(abr, "ram:BillingSpecifiedPeriod")
+    _datum(per, "ram:StartDateTime", tag)
+    _datum(per, "ram:EndDateTime", tag)
+    _sub(_sub(abr, "ram:SpecifiedTradeSettlementLineMonetarySummation"), "ram:LineTotalAmount", _betrag(netto))
+
+
+def _ust_id_waehlen(eingestellt, gedruckt, hinweise):
+    """Die Einstellung der Station gilt: Auf der Rechnung könnte auch die USt-IdNr. des Kunden stehen."""
+    ust = (eingestellt or "").strip().upper().replace(" ", "")
+    if not P_UST_ID.match(ust):
+        ust = gedruckt or ""
+    elif gedruckt and gedruckt != ust:
+        hinweise.append("USt-IdNr. auf der Rechnung (%s) ist anders als in den Einstellungen (%s)" % (gedruckt, ust))
+    return ust if P_UST_ID.match(ust) else ""
+
+
+def _baue_verkaeufer(ver, v, absender_mail, ust, handelsregister):
+    vk = _sub(ver, "ram:SellerTradeParty")
+    _sub(vk, "ram:Name", v["name"])
+    if handelsregister:      # BT-30 (Reihenfolge laut Schema: nach dem Namen, vor der Anschrift)
+        _sub(_sub(vk, "ram:SpecifiedLegalOrganization"), "ram:ID", handelsregister)
+    adr = _sub(vk, "ram:PostalTradeAddress")
+    _sub(adr, "ram:PostcodeCode", v["plz"])
+    if v["strasse"]:
+        _sub(adr, "ram:LineOne", v["strasse"])
+    _sub(adr, "ram:CityName", v["ort"])
+    _sub(adr, "ram:CountryID", "DE")
+    if v.get("email") or absender_mail:
+        _sub(vk, "ram:URIUniversalCommunication").append(_uri(v.get("email") or absender_mail))
+    if ust:
+        _sub(_sub(vk, "ram:SpecifiedTaxRegistration"), "ram:ID", ust, schemeID="VA")
+    if v.get("steuernummer"):
+        _sub(_sub(vk, "ram:SpecifiedTaxRegistration"), "ram:ID", v["steuernummer"], schemeID="FC")
+
+
+def _baue_kaeufer(ver, k, kunde, kundennummer):
+    kf = _sub(ver, "ram:BuyerTradeParty")
+    _sub(kf, "ram:ID", kundennummer)
+    _sub(kf, "ram:Name", kunde.get("name") or k["name"] or ("Kunde %s" % kundennummer))
+    adr = _sub(kf, "ram:PostalTradeAddress")
+    if k["plz"]:
+        _sub(adr, "ram:PostcodeCode", k["plz"])
+    if k["strasse"]:
+        _sub(adr, "ram:LineOne", k["strasse"])
+    if k["ort"]:
+        _sub(adr, "ram:CityName", k["ort"])
+    _sub(adr, "ram:CountryID", "DE")
+    mails = kunde.get("mails") or []
+    if mails:
+        _sub(kf, "ram:URIUniversalCommunication").append(_uri(mails[0]))
+
+
+def _baue_zahlungsweg(abr, v, hinweise):
+    zm = _sub(abr, "ram:SpecifiedTradeSettlementPaymentMeans")
+    if v["lastschrift"]:
+        _sub(zm, "ram:TypeCode", "59")
+        _sub(zm, "ram:Information", "SEPA-Lastschrift")
+        if v.get("kunde_iban"):      # belastetes Konto des Kunden (BT-91), wenn es auf der Rechnung steht
+            _sub(_sub(zm, "ram:PayerPartyDebtorFinancialAccount"), "ram:IBANID", v["kunde_iban"])
+    elif v["iban"]:
+        _sub(zm, "ram:TypeCode", "58")
+        _sub(zm, "ram:Information", "SEPA-Überweisung")
+        _sub(_sub(zm, "ram:PayeePartyCreditorFinancialAccount"), "ram:IBANID", v["iban"])
+        if v["bic"]:
+            _sub(_sub(zm, "ram:PayeeSpecifiedCreditorFinancialInstitution"), "ram:BICID", v["bic"])
+    else:
+        # Ausnahme: keine Lastschrift und keine IBAN auf der Rechnung (z. B. bar/vor Ort bezahlt,
+        # Verrechnung). Überweisung ohne IBAN verbietet die Norm (BR-61) -> Zahlungsart offen lassen.
+        _sub(zm, "ram:TypeCode", "1")
+        _sub(zm, "ram:Information", "Zahlungsweg laut Rechnung")
+        hinweise.append("keine IBAN auf der Rechnung: Zahlungsart in der E-Rechnung „nicht festgelegt“")
+
+
+def _steuergruppen(d, null_kategorie):
+    """Je Kategorie und Satz eine Zeile (mehrere 0 %-Typen der Kasse ergeben EINE Zeile "E", BR-E-01)."""
+    gruppen = {}
+    for typ in sorted(d["mwst"], key=lambda t: -d["mwst"][t]["satz"]):
+        m = d["mwst"][typ]
+        g = gruppen.setdefault((_kategorie(d, typ, null_kategorie), m["satz"]),
+                               {"netto": Decimal(0), "steuer": Decimal(0)})
+        g["netto"] += m["netto"]
+        g["steuer"] += m["steuer"]
+    return gruppen
+
+
+def _baue_steuerzeilen(abr, gruppen, null_grund):
+    for (kat, satz), m in gruppen.items():
+        st = _sub(abr, "ram:ApplicableTradeTax")
+        _sub(st, "ram:CalculatedAmount", _betrag(m["steuer"]))
+        _sub(st, "ram:TypeCode", "VAT")
+        if kat in ("E", "O"):
+            _sub(st, "ram:ExemptionReason", null_grund)
+        _sub(st, "ram:BasisAmount", _betrag(m["netto"]))
+        _sub(st, "ram:CategoryCode", kat)
+        if kat != "O":
+            _sub(st, "ram:RateApplicablePercent", "%.2f" % satz)
+
+
+def _baue_bedingungen(abr, erg, v):
+    bed = _sub(abr, "ram:SpecifiedTradePaymentTerms")
+    _sub(bed, "ram:Description", v["zahlungstext"] or
+         ("Zahlbar per SEPA-Lastschrift." if v["lastschrift"] else "Zahlbar ohne Abzug."))
+    abbuchung = erg.get("abbuchung") or {}
+    if abbuchung.get("datum"):         # Fälligkeit = angekündigter Abbuchungstag (BT-9)
+        _datum(bed, "ram:DueDateDateTime", abbuchung["datum"])
+    if v["lastschrift"]:
+        # Mandat: ausdrücklich gedruckte Mandats-ID; sonst gilt laut Kasse "Mandatsreferenznr. = Kundennr."
+        _sub(bed, "ram:DirectDebitMandateID", v.get("mandat") or erg["kundennummer"])
+
+
+def _baue_summen(abr, positionen_netto, netto, steuer):
+    s = _sub(abr, "ram:SpecifiedTradeSettlementHeaderMonetarySummation")
+    _sub(s, "ram:LineTotalAmount", _betrag(positionen_netto))
+    _sub(s, "ram:TaxBasisTotalAmount", _betrag(netto))
+    _sub(s, "ram:TaxTotalAmount", _betrag(steuer), currencyID="EUR")
+    _sub(s, "ram:GrandTotalAmount", _betrag(netto + steuer))
+    _sub(s, "ram:DuePayableAmount", _betrag(netto + steuer))
+
+
+def _schlusspruefung(xml, zahlbetrag, positionen_netto, netto, brutto, hinweise):
+    """Erst die Summen, dann das Schema, zuletzt (nur wenn beides stimmt) die Geschäftsregeln der Norm."""
+    import facturx
+    fehler = []
+    if positionen_netto != netto:
+        fehler.append("Positionen (netto) ≠ Steuerbasis")
+    if not zahlbetrag or _dez(zahlbetrag.replace(".", "").replace(",", ".")) != brutto:
+        fehler.append("Gesamtbetrag der E-Rechnung (%s) ≠ Zahlbetrag der PDF (%s)" % (brutto, zahlbetrag))
+    try:
+        facturx.xml_check_xsd(xml, flavor="factur-x", level="en16931")
+    except Exception as e:  # noqa: BLE001 (jeder Schemafehler sperrt)
+        fehler.append("erzeugte E-Rechnung verstößt gegen das Schema (%s)" % str(e)[:160])
+    if not fehler:
+        f_regeln, w_regeln = pruefe_regeln(xml, "en16931")
+        fehler.extend(f_regeln)
+        hinweise.extend(w_regeln)
+    return fehler
+
+
 def erzeuge(erg, kunde, absender_mail="", ust_id="", hinweise=None, null_grund="", null_kategorie="E",
             handelsregister=""):
     """-> (xml_bytes, fehler). Baut die E-Rechnung aus den gelesenen Details der Kassen-PDF.
@@ -366,237 +600,69 @@ def erzeuge(erg, kunde, absender_mail="", ust_id="", hinweise=None, null_grund="
     "E" steuerfrei oder "O" nicht steuerbar (durchlaufender Posten), jeweils mit diesem Grund;
     ohne Grund keine E-Rechnung.
     handelsregister: Handelsregisternummer (BT-30); Pflicht bei "O", weil dann keine USt-IdNr. erlaubt ist."""
+    from lxml import etree
     hinweise = hinweise if hinweise is not None else []
     null_grund = (null_grund or "").strip()
     null_kategorie = null_kategorie if null_kategorie in ("E", "O") else "E"
     handelsregister = (handelsregister or "").strip()
-    import facturx
-    from lxml import etree
-    d = erg.get("details")
-    if not d:
-        return None, ["keine Einzelpositionen lesbar – E-Rechnung kann nicht erzeugt werden"]
-    if erg.get("erechnung_fehler"):
-        return None, list(erg["erechnung_fehler"])
-    null_typen = sorted(t for t in d["mwst"] if d["raten"].get(t) == 0)
-    if null_typen and not null_grund:
-        namen = sorted({p["bezeichnung"] for p in d["positionen"] if p["typ"] in null_typen})
-        return None, ["Positionen mit 0 %% Steuer (%s): Für die E-Rechnung fehlt der Befreiungsgrund. Bitte unter "
-                      "Einstellungen → E-Rechnung eintragen (mit dem Steuerberater abklären)."
-                      % ", ".join(namen)[:120]]
-
-    def kategorie(typ):
-        return null_kategorie if d["raten"].get(typ) == 0 else "S"
-
-    nicht_steuerbar = bool(null_typen) and null_kategorie == "O"
-    if nicht_steuerbar:
-        # Norm (BR-O-11 bis 14): Eine Rechnung mit "nicht steuerbar" darf keine anderen Steuerarten enthalten.
-        if any(d["raten"].get(t) != 0 for t in d["mwst"]):
-            return None, ["Die Rechnung enthält 0 %-Positionen (z. B. Lotto) UND normal besteuerte Waren. Als „nicht "
-                          "steuerbar“ erlaubt die Norm das nur auf getrennten Rechnungen. Diese Rechnung bitte in der Kasse "
-                          "getrennt abrechnen oder unter „Optionen…“ ohne E-Rechnung senden. Ob stattdessen „steuerfrei“ "
-                          "zutrifft, ist eine steuerliche Frage – bitte nur nach Rücksprache mit dem Steuerberater umstellen."]
-        if not handelsregister:
-            return None, ["Für „nicht steuerbar“ braucht die E-Rechnung die Handelsregisternummer der Station "
-                          "(Einstellungen → E-Rechnung), weil dann keine USt-IdNr. drinstehen darf (Regeln BR-O-02, BR-CO-26)."]
-    if erg.get("betrag", "").startswith("-"):
-        return None, ["Gutschrift (negativer Betrag): als E-Rechnung bitte eine Gutschrift aus der Kasse verwenden"]
+    fehler = _vorab_fehler(erg, null_grund, null_kategorie, handelsregister)
+    if fehler:
+        return None, fehler
+    d = erg["details"]
     try:
         netto = _positionsnetto(d["positionen"], d["mwst"], d["raten"])
     except (ValueError, KeyError) as e:
         return None, [str(e)]
-    v, k = d["verkaeufer"], d["kaeufer"]
-    von, bis = erg.get("von"), erg.get("bis")
-
-    def sub(eltern, tag, text=None, **attr):
-        ns, name = tag.split(":")
-        el = etree.SubElement(eltern, "{%s}%s" % (NS[ns], name), **attr)
-        if text is not None:
-            el.text = str(text)
-        return el
-
-    def datum(eltern, tag, ttmmjjjj):
-        dt = sub(eltern, tag)
-        sub(dt, "udt:DateTimeString", _datum_102(ttmmjjjj), format="102")
-
-    def betrag(x):
-        return "%.2f" % x
+    v, von, bis = d["verkaeufer"], erg.get("von"), erg.get("bis")
+    nicht_steuerbar = bool(_null_typen(d)) and null_kategorie == "O"
 
     wurzel = etree.Element("{%s}CrossIndustryInvoice" % NS["rsm"], nsmap=NS)
-    ctx = sub(wurzel, "rsm:ExchangedDocumentContext")
-    sub(sub(ctx, "ram:GuidelineSpecifiedDocumentContextParameter"), "ram:ID", "urn:cen.eu:en16931:2017")
-    doc = sub(wurzel, "rsm:ExchangedDocument")
-    sub(doc, "ram:ID", erg["rechnungsnummer_anzeige"])
-    sub(doc, "ram:TypeCode", "380")
-    datum(doc, "ram:IssueDateTime", erg["datum"])
-    notiz = sub(doc, "ram:IncludedNote")
-    sub(notiz, "ram:Content", "Art, Menge und Zeitpunkt der Leistung laut Lieferschein-Positionen (Beleg-Nr. je Position).")
-    tx = sub(wurzel, "rsm:SupplyChainTradeTransaction")
-
-    # Positionen tragen nur Tag.Monat. Jahr: bis zum Ende des Leistungszeitraums dieses Jahr, danach
-    # das Vorjahr. Ohne Zeitraum gilt der Monat der Rechnung als Ende (keine Leistung in der Zukunft).
-    jahr_bis = int(bis[-4:]) if bis else int(erg["datum"][-4:])
-    monat_bis = int(bis[3:5]) if bis else int(erg["datum"][3:5])
-    for n, (p, np_) in enumerate(zip(d["positionen"], netto), 1):
-        li = sub(tx, "ram:IncludedSupplyChainTradeLineItem")
-        dok = sub(li, "ram:AssociatedDocumentLineDocument")
-        sub(dok, "ram:LineID", n)
-        sub(sub(dok, "ram:IncludedNote"), "ram:Content", "Beleg %s" % p["beleg"])
-        prod = sub(li, "ram:SpecifiedTradeProduct")
-        if p["artnr"]:
-            sub(prod, "ram:SellerAssignedID", p["artnr"])
-        sub(prod, "ram:Name", p["bezeichnung"])
-        menge = p["menge"]
-        preis = (np_ / menge).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP) if menge else Decimal(0)
-        # Preise sind nie negativ (BR-27): Rücknahme/Rabatt = negative Menge mit positivem Preis
-        menge_xml = abs(menge) if np_ >= 0 else -abs(menge)
-        vereinb = sub(li, "ram:SpecifiedLineTradeAgreement")
-        sub(sub(vereinb, "ram:NetPriceProductTradePrice"), "ram:ChargeAmount", "%.4f" % abs(preis))
-        sub(sub(li, "ram:SpecifiedLineTradeDelivery"), "ram:BilledQuantity", _menge_text(menge_xml), unitCode="C62")
-        abr = sub(li, "ram:SpecifiedLineTradeSettlement")
-        st = sub(abr, "ram:ApplicableTradeTax")
-        sub(st, "ram:TypeCode", "VAT")
-        sub(st, "ram:CategoryCode", kategorie(p["typ"]))
-        if kategorie(p["typ"]) != "O":       # "nicht steuerbar" hat keinen Steuersatz (BR-O-05)
-            sub(st, "ram:RateApplicablePercent", "%.2f" % d["raten"][p["typ"]])
-        tag, mon = int(p["tag"][:2]), int(p["tag"][3:5])
-        jahr = jahr_bis if mon <= monat_bis else jahr_bis - 1
-        tag_txt = "%02d.%02d.%d" % (tag, mon, jahr)
+    _baue_kopf(wurzel, erg)
+    tx = _sub(wurzel, "rsm:SupplyChainTradeTransaction")
+    for nr, (p, p_netto) in enumerate(zip(d["positionen"], netto), 1):
         try:
-            datetime.datetime.strptime(tag_txt, "%d.%m.%Y")
+            tag = _leistungstag(p["tag"], bis or erg["datum"])
         except ValueError:
             return None, ["Leistungsdatum %s einer Position ist ungültig" % p["tag"]]
-        per = sub(abr, "ram:BillingSpecifiedPeriod")
-        datum(per, "ram:StartDateTime", tag_txt)
-        datum(per, "ram:EndDateTime", tag_txt)
-        sub(sub(abr, "ram:SpecifiedTradeSettlementLineMonetarySummation"), "ram:LineTotalAmount", betrag(np_))
+        _baue_position(tx, nr, p, p_netto, tag, _kategorie(d, p["typ"], null_kategorie), d["raten"][p["typ"]])
 
-    ver = sub(tx, "ram:ApplicableHeaderTradeAgreement")
-    sub(ver, "ram:BuyerReference", erg["kundennummer"])
-    vk = sub(ver, "ram:SellerTradeParty")
-    sub(vk, "ram:Name", v["name"])
-    if handelsregister:      # BT-30 (Reihenfolge laut Schema: nach dem Namen, vor der Anschrift)
-        sub(sub(vk, "ram:SpecifiedLegalOrganization"), "ram:ID", handelsregister)
-    adr = sub(vk, "ram:PostalTradeAddress")
-    sub(adr, "ram:PostcodeCode", v["plz"])
-    if v["strasse"]:
-        sub(adr, "ram:LineOne", v["strasse"])
-    sub(adr, "ram:CityName", v["ort"])
-    sub(adr, "ram:CountryID", "DE")
-    if v.get("email") or absender_mail:
-        sub(vk, "ram:URIUniversalCommunication").append(_uri(v.get("email") or absender_mail))
-    # Die Einstellung der Station gilt: Auf der Rechnung könnte auch die USt-IdNr. des Kunden stehen.
-    ust = (ust_id or "").strip().upper().replace(" ", "")
-    if not P_UST_ID.match(ust):
-        ust = v.get("ust_id") or ""
-    elif v.get("ust_id") and v["ust_id"] != ust:
-        hinweise.append("USt-IdNr. auf der Rechnung (%s) ist anders als in den Einstellungen (%s)" % (v["ust_id"], ust))
-    if ust and P_UST_ID.match(ust) and not nicht_steuerbar:     # bei "nicht steuerbar" verboten (BR-O-02)
-        sub(sub(vk, "ram:SpecifiedTaxRegistration"), "ram:ID", ust, schemeID="VA")
-    if v.get("steuernummer"):
-        sub(sub(vk, "ram:SpecifiedTaxRegistration"), "ram:ID", v["steuernummer"], schemeID="FC")
-    kf = sub(ver, "ram:BuyerTradeParty")
-    sub(kf, "ram:ID", erg["kundennummer"])
-    sub(kf, "ram:Name", (kunde or {}).get("name") or k["name"] or ("Kunde %s" % erg["kundennummer"]))
-    adr = sub(kf, "ram:PostalTradeAddress")
-    if k["plz"]:
-        sub(adr, "ram:PostcodeCode", k["plz"])
-    if k["strasse"]:
-        sub(adr, "ram:LineOne", k["strasse"])
-    if k["ort"]:
-        sub(adr, "ram:CityName", k["ort"])
-    sub(adr, "ram:CountryID", "DE")
-    mails = (kunde or {}).get("mails") or []
-    if mails:
-        sub(kf, "ram:URIUniversalCommunication").append(_uri(mails[0]))
+    ver = _sub(tx, "ram:ApplicableHeaderTradeAgreement")
+    _sub(ver, "ram:BuyerReference", erg["kundennummer"])
+    ust = _ust_id_waehlen(ust_id, v.get("ust_id"), hinweise)
+    # Bei "nicht steuerbar" ist die USt-IdNr. verboten (BR-O-02)
+    _baue_verkaeufer(ver, v, absender_mail, "" if nicht_steuerbar else ust, handelsregister)
+    _baue_kaeufer(ver, d["kaeufer"], kunde or {}, erg["kundennummer"])
 
-    lief = sub(tx, "ram:ApplicableHeaderTradeDelivery")
+    lief = _sub(tx, "ram:ApplicableHeaderTradeDelivery")
     if bis:
-        ev = sub(lief, "ram:ActualDeliverySupplyChainEvent")
-        datum(ev, "ram:OccurrenceDateTime", bis)
+        _datum(_sub(lief, "ram:ActualDeliverySupplyChainEvent"), "ram:OccurrenceDateTime", bis)
 
-    abr = sub(tx, "ram:ApplicableHeaderTradeSettlement")
+    abr = _sub(tx, "ram:ApplicableHeaderTradeSettlement")
     if v["lastschrift"]:
-        sub(abr, "ram:CreditorReferenceID", v["glaeubiger_id"])
-    sub(abr, "ram:PaymentReference", "Rechnung %s, Kunde %s" % (erg["rechnungsnummer_anzeige"], erg["kundennummer"]))
-    sub(abr, "ram:InvoiceCurrencyCode", "EUR")
-    zm = sub(abr, "ram:SpecifiedTradeSettlementPaymentMeans")
-    if v["lastschrift"]:
-        sub(zm, "ram:TypeCode", "59")
-        sub(zm, "ram:Information", "SEPA-Lastschrift")
-        if v.get("kunde_iban"):      # belastetes Konto des Kunden (BT-91), wenn es auf der Rechnung steht
-            sub(sub(zm, "ram:PayerPartyDebtorFinancialAccount"), "ram:IBANID", v["kunde_iban"])
-    elif v["iban"]:
-        sub(zm, "ram:TypeCode", "58")
-        sub(zm, "ram:Information", "SEPA-Überweisung")
-        sub(sub(zm, "ram:PayeePartyCreditorFinancialAccount"), "ram:IBANID", v["iban"])
-        if v["bic"]:
-            sub(sub(zm, "ram:PayeeSpecifiedCreditorFinancialInstitution"), "ram:BICID", v["bic"])
-    else:
-        # Ausnahme: keine Lastschrift und keine IBAN auf der Rechnung (z. B. bar/vor Ort bezahlt,
-        # Verrechnung). Überweisung ohne IBAN verbietet die Norm (BR-61) -> Zahlungsart offen lassen.
-        sub(zm, "ram:TypeCode", "1")
-        sub(zm, "ram:Information", "Zahlungsweg laut Rechnung")
-        hinweise.append("keine IBAN auf der Rechnung: Zahlungsart in der E-Rechnung „nicht festgelegt“")
-    summe_netto = summe_steuer = Decimal(0)
-    # Steueraufteilung je Kategorie und Satz (mehrere 0 %-Typen der Kasse ergeben EINE Zeile "E", BR-E-01)
-    gruppen = {}
-    for typ in sorted(d["mwst"], key=lambda t: -d["mwst"][t]["satz"]):
-        m = d["mwst"][typ]
-        g = gruppen.setdefault((kategorie(typ), m["satz"]), {"netto": Decimal(0), "steuer": Decimal(0)})
-        g["netto"] += m["netto"]
-        g["steuer"] += m["steuer"]
-    for (kat, satz), m in gruppen.items():
-        st = sub(abr, "ram:ApplicableTradeTax")
-        sub(st, "ram:CalculatedAmount", betrag(m["steuer"]))
-        sub(st, "ram:TypeCode", "VAT")
-        if kat in ("E", "O"):
-            sub(st, "ram:ExemptionReason", null_grund)
-        sub(st, "ram:BasisAmount", betrag(m["netto"]))
-        sub(st, "ram:CategoryCode", kat)
-        if kat != "O":
-            sub(st, "ram:RateApplicablePercent", "%.2f" % satz)
-        summe_netto += m["netto"]
-        summe_steuer += m["steuer"]
-    if "E" in {k for k, _s in gruppen}:
+        _sub(abr, "ram:CreditorReferenceID", v["glaeubiger_id"])
+    _sub(abr, "ram:PaymentReference", "Rechnung %s, Kunde %s" % (erg["rechnungsnummer_anzeige"], erg["kundennummer"]))
+    _sub(abr, "ram:InvoiceCurrencyCode", "EUR")
+    _baue_zahlungsweg(abr, v, hinweise)
+    gruppen = _steuergruppen(d, null_kategorie)
+    _baue_steuerzeilen(abr, gruppen, null_grund)
+    if "E" in {kat for kat, _satz in gruppen}:
         hinweise.append("enthält steuerfreie Positionen (0 %%), ausgewiesen mit Befreiungsgrund „%s“" % null_grund)
     if nicht_steuerbar:
         hinweise.append("als „nicht steuerbar“ ausgewiesen (durchlaufender Posten): „%s“, ohne USt-IdNr., "
                         "mit Handelsregister %s" % (null_grund, handelsregister))
     if von and bis:
-        per = sub(abr, "ram:BillingSpecifiedPeriod")
-        datum(per, "ram:StartDateTime", von)
-        datum(per, "ram:EndDateTime", bis)
-    bed = sub(abr, "ram:SpecifiedTradePaymentTerms")
-    sub(bed, "ram:Description", v["zahlungstext"] or ("Zahlbar per SEPA-Lastschrift." if v["lastschrift"] else "Zahlbar ohne Abzug."))
-    abbuchung = erg.get("abbuchung") or {}
-    if abbuchung.get("datum"):         # Fälligkeit = angekündigter Abbuchungstag (BT-9)
-        datum(bed, "ram:DueDateDateTime", abbuchung["datum"])
-    if v["lastschrift"]:
-        # Mandat: ausdrücklich gedruckte Mandats-ID; sonst gilt laut Kasse "Mandatsreferenznr. = Kundennr."
-        sub(bed, "ram:DirectDebitMandateID", v.get("mandat") or erg["kundennummer"])
-    brutto = summe_netto + summe_steuer
-    s = sub(abr, "ram:SpecifiedTradeSettlementHeaderMonetarySummation")
-    sub(s, "ram:LineTotalAmount", betrag(sum(netto, Decimal(0))))
-    sub(s, "ram:TaxBasisTotalAmount", betrag(summe_netto))
-    sub(s, "ram:TaxTotalAmount", betrag(summe_steuer), currencyID="EUR")
-    sub(s, "ram:GrandTotalAmount", betrag(brutto))
-    sub(s, "ram:DuePayableAmount", betrag(brutto))
+        per = _sub(abr, "ram:BillingSpecifiedPeriod")
+        _datum(per, "ram:StartDateTime", von)
+        _datum(per, "ram:EndDateTime", bis)
+    _baue_bedingungen(abr, erg, v)
+    positionen_netto = sum(netto, Decimal(0))
+    summe_netto = sum((g["netto"] for g in gruppen.values()), Decimal(0))
+    summe_steuer = sum((g["steuer"] for g in gruppen.values()), Decimal(0))
+    _baue_summen(abr, positionen_netto, summe_netto, summe_steuer)
 
     xml = etree.tostring(wurzel, xml_declaration=True, encoding="UTF-8", pretty_print=True)
-    fehler = []
-    if sum(netto, Decimal(0)) != summe_netto:
-        fehler.append("Positionen (netto) ≠ Steuerbasis")
-    zahl = erg.get("betrag", "")
-    if not zahl or _dez(zahl.replace(".", "").replace(",", ".")) != brutto:
-        fehler.append("Gesamtbetrag der E-Rechnung (%s) ≠ Zahlbetrag der PDF (%s)" % (brutto, zahl))
-    try:
-        facturx.xml_check_xsd(xml, flavor="factur-x", level="en16931")
-    except Exception as e:  # noqa: BLE001 (jeder Schemafehler sperrt)
-        fehler.append("erzeugte E-Rechnung verstößt gegen das Schema (%s)" % str(e)[:160])
-    if not fehler:
-        f_regeln, w_regeln = pruefe_regeln(xml, "en16931")
-        fehler.extend(f_regeln)
-        hinweise.extend(w_regeln)
+    fehler = _schlusspruefung(xml, erg.get("betrag", ""), positionen_netto, summe_netto, summe_netto + summe_steuer,
+                              hinweise)
     return (None if fehler else xml), fehler
 
 

@@ -401,82 +401,91 @@ def _zeilentexte(stuecke):
     return [(z[0], [(x, t) for x, t in z[1]]) for z in _zeilen(stuecke)]
 
 
-def lies_kasse_details(seiten, kopf):
-    """seiten: Stücke je Seite; kopf: Ergebnis von lies_seiten. -> (details, fehler)."""
-    fehler = []
-    positionen, raten = [], {}
-    kategorien, mwst, rechnungsseite, rechnungsstuecke = [], {}, None, []
-    for nr, stuecke in enumerate(seiten, 1):
-        zeilen = _zeilentexte(stuecke)
-        for _, teile in zeilen:
-            for m in P_LEGENDE.finditer(" ".join(t for _, t in teile)):
-                raten[m.group(1)] = _dez(m.group(2))
-        if any(_kompakt(t).startswith("RECHNUNG-") for _, _, t in stuecke) and \
-                any(_kompakt(t) in M_ZAHLBETRAG | M_RECHNUNGSBETRAG for _, _, t in stuecke):
-            rechnungsseite, rechnungsstuecke = zeilen, stuecke
-            continue
-        kopfzeile = next((teile for _, teile in zeilen if any(t == "Bezeichnung" for _, t in teile)
-                          and any(t == "Preis" for _, t in teile)), None)
-        if not kopfzeile:
-            continue
-        x_bez = next(x for x, t in kopfzeile if t == "Bezeichnung")
-        for _, teile in zeilen:
-            texte = [t for _, t in teile]
-            if not texte or not P_ZEILE_BELEG.match(texte[0]):
-                continue
-            try:
-                i_preis = next(i for i, (x, t) in enumerate(teile) if P_PREIS.match(t))
-                i_m = next(i for i, (x, t) in enumerate(teile) if i > i_preis and re.match(r"^[A-F]$", t))
-                betrag = teile[i_m - 1][1]
-                menge = [t for x, t in teile[i_preis + 1:i_m - 1]]
-                tag = next(t for x, t in teile if P_TAG.match(t))
-                bez = " ".join(t for x, t in teile[:i_preis] if x >= x_bez - 3)
-                vor = [t for x, t in teile[:i_preis] if x < x_bez - 3]
-                artnr = vor[-1] if vor and re.match(r"^\d{1,14}$", vor[-1]) else ""
-                if len(menge) != 1 or not P_MENGE.match(menge[0]) or betrag_zahl(betrag) is None or not bez:
-                    raise StopIteration
-            except StopIteration:
-                fehler.append("Seite %d: Position nicht lesbar (%s)" % (nr, " ".join(texte)[:60]))
-                continue
-            positionen.append({
-                "beleg": texte[0], "tag": tag, "artnr": artnr, "bezeichnung": bez,
-                "preis": _dez(teile[i_preis][1]), "menge": _dez(menge[0]), "betrag": betrag_zahl(betrag),
-                "typ": teile[i_m][1], "seite": nr,
-            })
+ZAHLUNGSWOERTER = ("SEPA", "MANDATSREFERENZ", "MANDATS-ID", "ZAHLBAR", "ÜBERWEIS", "ABBUCHEN")
 
-    if rechnungsseite is None:
-        return None, ["Rechnungsseite mit Steueraufteilung nicht gefunden"]
-    verkaeufer = {"name": "", "strasse": "", "plz": "", "ort": "", "steuernummer": "", "ust_id": "",
-                  "iban": "", "bic": "", "glaeubiger_id": "", "email": "", "lastschrift": False, "zahlungstext": "",
-                  "mandat": "", "kunde_iban": ""}
-    oben = max(y for y, _ in rechnungsseite)
-    for y, teile in rechnungsseite:
-        if y == oben:
-            verkaeufer["name"] = " ".join(t for _, t in teile)
-    im_block, block_ende = False, False
+
+def _lies_position(teile, x_bez, seite):
+    """Eine Lieferschein-Zeile -> Position, oder None, wenn ein Pflichtfeld fehlt."""
+    i_preis = next((i for i, (_, t) in enumerate(teile) if P_PREIS.match(t)), None)
+    if i_preis is None:
+        return None
+    i_typ = next((i for i, (_, t) in enumerate(teile) if i > i_preis and re.match(r"^[A-F]$", t)), None)
+    tag = next((t for _, t in teile if P_TAG.match(t)), None)
+    if i_typ is None or tag is None:
+        return None
+    betrag = betrag_zahl(teile[i_typ - 1][1])
+    menge = [t for _, t in teile[i_preis + 1:i_typ - 1]]
+    bez = " ".join(t for x, t in teile[:i_preis] if x >= x_bez - 3)
+    if len(menge) != 1 or not P_MENGE.match(menge[0]) or betrag is None or not bez:
+        return None
+    vor = [t for x, t in teile[:i_preis] if x < x_bez - 3]
+    return {
+        "beleg": teile[0][1], "tag": tag, "artnr": vor[-1] if vor and re.match(r"^\d{1,14}$", vor[-1]) else "",
+        "bezeichnung": bez, "preis": _dez(teile[i_preis][1]), "menge": _dez(menge[0]), "betrag": betrag,
+        "typ": teile[i_typ][1], "seite": seite,
+    }
+
+
+def _ist_rechnungsseite(stuecke):
+    texte = [_kompakt(t) for _, _, t in stuecke]
+    return any(t.startswith("RECHNUNG-") for t in texte) and any(t in M_ZAHLBETRAG | M_RECHNUNGSBETRAG for t in texte)
+
+
+def _lies_positionen(zeilen, seite, fehler):
+    """Alle Positionen einer Lieferschein-Seite. Seiten ohne Spaltenkopf (Bezeichnung, Preis) haben keine."""
+    kopfzeile = next((teile for _, teile in zeilen if {"Bezeichnung", "Preis"} <= {t for _, t in teile}), None)
+    if not kopfzeile:
+        return []
+    x_bez = next(x for x, t in kopfzeile if t == "Bezeichnung")
+    positionen = []
+    for _, teile in zeilen:
+        if not teile or not P_ZEILE_BELEG.match(teile[0][1]):
+            continue
+        p = _lies_position(teile, x_bez, seite)
+        if p:
+            positionen.append(p)
+        else:
+            fehler.append("Seite %d: Position nicht lesbar (%s)" % (seite, " ".join(t for _, t in teile)[:60]))
+    return positionen
+
+
+def _lies_kategorien(zeilen):
+    """Summenzeilen zwischen "Betrag EUR" und "Gesamtsumme Waren" -> [(Beschriftung, Betrag)]."""
+    kategorien, im_block = [], False
+    for _, teile in zeilen:
+        if _kompakt(" ".join(t for _, t in teile)) == "BETRAGEUR":
+            im_block = True
+        elif im_block:
+            if _kompakt(teile[0][1]).startswith("GESAMTSUMMEWAREN"):
+                break
+            wert = betrag_zahl(teile[-1][1])
+            if wert is not None:
+                kategorien.append((teile[0][1], wert))
+    return kategorien
+
+
+def _lies_mwst(zeilen):
+    """Steueraufteilung -> {Typ: {"satz", "netto", "steuer", "brutto"}} (nur, was wirklich dasteht)."""
+    felder = {"GESAMTSUMMEVERKAUFOHNE": "netto", "GESAMTSUMME": "steuer", "GESAMTSUMMEVERKAUFINCL.": "brutto"}
+    mwst = {}
+    for _, teile in zeilen:
+        if len(teile) < 3:
+            continue
+        m, wert = P_MWST.match(teile[1][1].strip()), betrag_zahl(teile[-1][1])
+        feld = felder.get(_kompakt(teile[0][1]))
+        if m and wert is not None and feld:
+            mwst.setdefault(m.group(1), {"satz": _dez(m.group(2))})[feld] = wert
+    return mwst
+
+
+def _lies_zahlung(zeilen, verkaeufer, fehler):
+    """Lastschrift, Mandat, Konto des Kunden und der Zahlungstext."""
     zahl_text = []
-    fuss_links = []
-    for y, teile in rechnungsseite:
+    for _, teile in zeilen:
         text = " ".join(t for _, t in teile)
         k = _kompakt(text)
         if k == "BETRAGEUR":
-            im_block = True
             continue
-        if im_block and not block_ende:
-            label = _kompakt(teile[0][1])
-            if label.startswith("GESAMTSUMMEWAREN"):
-                block_ende = True
-            elif betrag_zahl(teile[-1][1]) is not None:
-                kategorien.append((teile[0][1], betrag_zahl(teile[-1][1])))
-        if len(teile) >= 3:
-            m = P_MWST.match(teile[1][1].strip())
-            w = betrag_zahl(teile[-1][1])
-            if m and w is not None:
-                art = _kompakt(teile[0][1])
-                feld = {"GESAMTSUMMEVERKAUFOHNE": "netto", "GESAMTSUMME": "steuer",
-                        "GESAMTSUMMEVERKAUFINCL.": "brutto"}.get(art)
-                if feld:
-                    mwst.setdefault(m.group(1), {"satz": _dez(m.group(2))})[feld] = w
         if "SEPA-LASTSCHRIFT" in k or ABBUCHUNG.search(text):
             verkaeufer["lastschrift"] = True
         # Einzel-Lastschrift: Mandat und Konto des Kunden stehen ausdrücklich auf der Rechnung
@@ -488,24 +497,33 @@ def lies_kasse_details(seiten, kopf):
         m = KONTO_KUNDE.search(text)
         if m:
             verkaeufer["kunde_iban"] = m.group(1)
-        if ("SEPA" in k or "MANDATSREFERENZ" in k or "MANDATS-ID" in k or "ZAHLBAR" in k or "ÜBERWEIS" in k
-                or "ABBUCHEN" in k or ABBUCHUNG.search(text)):
+        if any(w in k for w in ZAHLUNGSWOERTER) or ABBUCHUNG.search(text):
             zahl_text.append(text.strip())
+    verkaeufer["zahlungstext"] = " ".join(zahl_text)[:500]
+
+
+def _lies_stammdaten(zeilen, verkaeufer):
+    """Name (oberste Zeile), Steuernummern, Gläubiger-ID, Mail und die Anschrift links unten."""
+    oben = max(y for y, _ in zeilen)
+    fuss_links = []
+    for y, teile in zeilen:
+        if y == oben:
+            verkaeufer["name"] = " ".join(t for _, t in teile)
         for x, t in teile:
             tt = t.strip()
-            mu = P_STNR_STATION.match(tt)
-            if mu:
-                nr_ = re.split(r"\s{2,}|Steuernummer der", mu.group(1))[0].strip()
-                if re.match(r"^\d[\d /]{6,18}\d$", nr_):
-                    verkaeufer["steuernummer"] = nr_
-            mu = re.search(r"UCI\s*-\s*Nr\.:\s*(DE\d{2}ZZZ\d{11})", tt)
-            if mu:
-                verkaeufer["glaeubiger_id"] = mu.group(1)
+            m = P_STNR_STATION.match(tt)
+            if m:
+                nr = re.split(r"\s{2,}|Steuernummer der", m.group(1))[0].strip()
+                if re.match(r"^\d[\d /]{6,18}\d$", nr):
+                    verkaeufer["steuernummer"] = nr
+            m = re.search(r"UCI\s*-\s*Nr\.:\s*(DE\d{2}ZZZ\d{11})", tt)
+            if m:
+                verkaeufer["glaeubiger_id"] = m.group(1)
             if re.match(r"^[\w.+-]+@[\w-]+\.[\w.]+$", tt):
                 verkaeufer["email"] = tt
-            mu = re.search(r"USt-?Id(?:Nr)?\.?:?\s*(DE\d{9})", tt)
-            if mu:
-                verkaeufer["ust_id"] = mu.group(1)
+            m = re.search(r"USt-?Id(?:Nr)?\.?:?\s*(DE\d{9})", tt)
+            if m:
+                verkaeufer["ust_id"] = m.group(1)
             if x < 160 and y < 120:
                 fuss_links.append((y, tt))
     for _, t in sorted(fuss_links, reverse=True):
@@ -514,43 +532,55 @@ def lies_kasse_details(seiten, kopf):
             verkaeufer["plz"], verkaeufer["ort"] = m.group(1), m.group(2)
         elif re.search(r"\d", t) and not verkaeufer["strasse"] and not re.match(r"^St(?:euer|\.?\s*-?\s*Nr)", t):
             verkaeufer["strasse"] = t
-    verkaeufer["zahlungstext"] = " ".join(zahl_text)[:500]
 
-    def wert_unter(marke):
-        """Wert direkt unter einer Beschriftung (gleiche Spalte, nächste Zeile darunter)."""
-        for y, x, t in rechnungsstuecke:
-            if _kompakt(t) == marke:
-                drunter = sorted((y - y2, t2.strip()) for y2, x2, t2 in rechnungsstuecke
-                                 if abs(x2 - x) <= 6 and 0 < y - y2 <= 20)
-                if drunter:
-                    return drunter[0][1]
-        return ""
-    def wert_daneben(marke):
-        """Neuere Kasse: Beschriftung und Wert in einem Stück ("IBAN: DE89…"), nur in der Fußzeile. Die Zeile mit
-        dem Konto des Kunden ("IBAN: … BIC: … abbuchen.") passt nicht, weil dort mehr steht."""
-        werte = {m.group(1) for y, x, t in rechnungsstuecke if y < 130
-                 for m in [re.match(r"^" + marke + r"\s*([A-Z0-9 ]{8,40})$", t.strip())] if m}
-        return werte.pop() if len(werte) == 1 else ""
-    iban = re.sub(r"\s", "", wert_unter("IBAN:") or wert_daneben("IBAN:"))
-    bic = re.sub(r"\s", "", wert_unter("BIC:") or wert_daneben("BIC:"))
+
+def _wert_unter(stuecke, marke):
+    """Wert direkt unter einer Beschriftung (gleiche Spalte, nächste Zeile darunter)."""
+    for y, x, t in stuecke:
+        if _kompakt(t) == marke:
+            drunter = sorted((y - y2, t2.strip()) for y2, x2, t2 in stuecke
+                             if abs(x2 - x) <= 6 and 0 < y - y2 <= 20)
+            if drunter:
+                return drunter[0][1]
+    return ""
+
+
+def _wert_daneben(stuecke, marke):
+    """Neuere Kasse: Beschriftung und Wert in einem Stück ("IBAN: DE89…"), nur in der Fußzeile. Die Zeile mit
+    dem Konto des Kunden ("IBAN: … BIC: … abbuchen.") passt nicht, weil dort mehr steht."""
+    werte = {m.group(1) for y, _, t in stuecke if y < 130
+             for m in [re.match(r"^" + marke + r"\s*([A-Z0-9 ]{8,40})$", t.strip())] if m}
+    return werte.pop() if len(werte) == 1 else ""
+
+
+def _lies_bank(stuecke, verkaeufer):
+    iban = re.sub(r"\s", "", _wert_unter(stuecke, "IBAN:") or _wert_daneben(stuecke, "IBAN:"))
+    bic = re.sub(r"\s", "", _wert_unter(stuecke, "BIC:") or _wert_daneben(stuecke, "BIC:"))
     if re.match(r"^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$", iban):
         verkaeufer["iban"] = iban
     if re.match(r"^[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?$", bic):
         verkaeufer["bic"] = bic
 
-    kaeufer = {"name": "", "strasse": "", "plz": "", "ort": ""}
-    zeilen_k = list(kopf.get("empfaenger") or [])
-    i_plz = max((i for i, z in enumerate(zeilen_k) if P_PLZ.match(z)), default=None)
-    if i_plz is not None:
-        kaeufer["plz"], kaeufer["ort"] = P_PLZ.match(zeilen_k[i_plz]).groups()
-        namen = zeilen_k[:i_plz]
-        if len(namen) > 1 and _kompakt(namen[0]) in ANREDEN:     # "Firma" / "Herrn" über dem Namen
-            namen.pop(0)
-        if namen and re.search(r"\d", namen[-1]):
-            kaeufer["strasse"] = namen.pop()
-        kaeufer["name"] = " ".join(namen)
 
-    # Prüfungen
+def _lies_kaeufer(zeilen):
+    """Anschriftenfeld -> Name, Straße, PLZ, Ort."""
+    kaeufer = {"name": "", "strasse": "", "plz": "", "ort": ""}
+    treffer = [(i, m) for i, m in enumerate(P_PLZ.match(z) for z in zeilen) if m]
+    if not treffer:
+        return kaeufer
+    i_plz, m = treffer[-1]
+    kaeufer["plz"], kaeufer["ort"] = m.groups()
+    namen = list(zeilen[:i_plz])
+    if len(namen) > 1 and _kompakt(namen[0]) in ANREDEN:     # "Firma" / "Herrn" über dem Namen
+        namen.pop(0)
+    if namen and re.search(r"\d", namen[-1]):
+        kaeufer["strasse"] = namen.pop()
+    kaeufer["name"] = " ".join(namen)
+    return kaeufer
+
+
+def _pruefe_kraftstoff(kategorien, positionen):
+    fehler = []
     for label, _ in kategorien:
         if _kompakt(label) not in KATEGORIEN_ERLAUBT:
             if KRAFTSTOFF.search(label):
@@ -562,6 +592,12 @@ def lies_kasse_details(seiten, kopf):
         if KRAFTSTOFF.search(p["bezeichnung"]):
             fehler.append("Position „%s“ ist Kraftstoff (Verkauf im Namen der Ölgesellschaft)" % p["bezeichnung"])
             break
+    return fehler
+
+
+def _pruefe_summen(positionen, raten, mwst, zahlbetrag_text):
+    """Rechnet die Rechnung nach: Positionen gegen Steueraufteilung, Steuer gegen Satz, alles gegen den Zahlbetrag."""
+    fehler = []
     if not positionen:
         fehler.append("keine Lieferschein-Positionen gefunden")
     je_typ = {}
@@ -589,17 +625,54 @@ def lies_kasse_details(seiten, kopf):
         if typ not in je_typ:
             fehler.append("Steueraufteilung nennt Typ %s, aber keine Position hat ihn" % typ)
     gesamt = sum(je_typ.values(), Decimal(0))
-    zahlbetrag = betrag_zahl(kopf.get("betrag", ""))
+    zahlbetrag = betrag_zahl(zahlbetrag_text or "")
     if zahlbetrag is None or gesamt != zahlbetrag:
-        fehler.append("Summe aller Positionen (%s) ≠ Zahlbetrag (%s)" % (gesamt, kopf.get("betrag")))
+        fehler.append("Summe aller Positionen (%s) ≠ Zahlbetrag (%s)" % (gesamt, zahlbetrag_text))
+    return fehler
+
+
+def _pruefe_verkaeufer(verkaeufer):
+    fehler = []
     if not verkaeufer["steuernummer"] and not verkaeufer["ust_id"]:
         fehler.append("Steuernummer des Verkäufers nicht gefunden")
     if not (verkaeufer["name"] and verkaeufer["plz"] and verkaeufer["ort"]):
         fehler.append("Anschrift des Verkäufers nicht vollständig")
     if verkaeufer["lastschrift"] and not verkaeufer["glaeubiger_id"]:
         fehler.append("Lastschrift ohne Gläubiger-ID")
+    return fehler
+
+
+def lies_kasse_details(seiten, kopf):
+    """seiten: Stücke je Seite; kopf: Ergebnis von lies_seiten. -> (details, fehler)."""
+    fehler = []
+    positionen, raten = [], {}
+    rechnungsseite, rechnungsstuecke = None, []
+    for nr, stuecke in enumerate(seiten, 1):
+        zeilen = _zeilentexte(stuecke)
+        for _, teile in zeilen:
+            for m in P_LEGENDE.finditer(" ".join(t for _, t in teile)):
+                raten[m.group(1)] = _dez(m.group(2))
+        if _ist_rechnungsseite(stuecke):
+            rechnungsseite, rechnungsstuecke = zeilen, stuecke
+        else:
+            positionen += _lies_positionen(zeilen, nr, fehler)
+    if rechnungsseite is None:
+        return None, ["Rechnungsseite mit Steueraufteilung nicht gefunden"]
+
+    verkaeufer = {"name": "", "strasse": "", "plz": "", "ort": "", "steuernummer": "", "ust_id": "",
+                  "iban": "", "bic": "", "glaeubiger_id": "", "email": "", "lastschrift": False, "zahlungstext": "",
+                  "mandat": "", "kunde_iban": ""}
+    _lies_stammdaten(rechnungsseite, verkaeufer)
+    _lies_zahlung(rechnungsseite, verkaeufer, fehler)
+    _lies_bank(rechnungsstuecke, verkaeufer)
+    kategorien, mwst = _lies_kategorien(rechnungsseite), _lies_mwst(rechnungsseite)
+
+    fehler += _pruefe_kraftstoff(kategorien, positionen)
+    fehler += _pruefe_summen(positionen, raten, mwst, kopf.get("betrag"))
+    fehler += _pruefe_verkaeufer(verkaeufer)
     return {"positionen": positionen, "raten": raten, "mwst": mwst, "verkaeufer": verkaeufer,
-            "kaeufer": kaeufer, "kategorien": [(kat, str(b)) for kat, b in kategorien]}, fehler
+            "kaeufer": _lies_kaeufer(kopf.get("empfaenger") or []),
+            "kategorien": [(kat, str(b)) for kat, b in kategorien]}, fehler
 
 
 def eingebettete_xml(roh):
