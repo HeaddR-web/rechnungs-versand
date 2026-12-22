@@ -1,7 +1,7 @@
 # Lokal geprüft mit Python 3.14, die Tests auf GitHub laufen mit 3.12
-pypdf>=6.21.4
+pypdf>=7.4.2
 openpyxl>=3.1.5
-lxml>=6.1.3
+lxml>=6.2.1
 factur-x>=7.10
 # Saxon prüft die Geschäftsregeln der EN 16931 (Schematron, XSLT 2.0). Ohne Saxon geht keine E-Rechnung raus.
 saxonche>=13.1.1
