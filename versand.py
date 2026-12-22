@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Rechnungsversand, Teil 3: Mail bauen, senden, Protokoll führen.
 
 Drei Dinge, bewusst getrennt:
@@ -174,7 +173,7 @@ class Sender:
             if s is not None:
                 _still(s.close)
             raise VerbindungsFehler("Mailserver %s nicht erreichbar (%s). Bitte Internetverbindung prüfen; "
-                                    "sonst Server/Port unter Einstellungen kontrollieren." % (self.server, type(e).__name__))
+                                    "sonst Server/Port unter Einstellungen kontrollieren." % (self.server, type(e).__name__)) from e
 
     def verbinden(self):
         self.schliessen()
@@ -185,14 +184,14 @@ class Sender:
                 self._anmelden_oauth(s)
             except (OSError, smtplib.SMTPException) as e:
                 _still(s.close)
-                raise VerbindungsFehler("Anmeldung nicht möglich (%s)" % type(e).__name__)
+                raise VerbindungsFehler("Anmeldung nicht möglich (%s)" % type(e).__name__) from e
             self._smtp = s
             return
         # Beim Kopieren aus Webseiten rutschen oft unsichtbare Zeichen mit (geschützte/schmale
         # Leerzeichen, Zero-Width-Zeichen, Zeilenumbruch) – die immer entfernen. Normale Leerzeichen
         # am Rand bleiben zuerst stehen (können zum Passwort gehören); lehnt der Server ab, wird
         # einmal ohne sie versucht. Google-App-Passwörter bestehen nur aus 16 Buchstaben.
-        passwort = re.sub(r"^[\t\r\n ​-‏⁠﻿]+|[\t\r\n ​-‏⁠﻿]+$", "", self._passwort)
+        passwort = re.sub(r"^[\t\r\n\u00a0\u200b-\u200f\u2060\ufeff]+|[\t\r\n\u00a0\u200b-\u200f\u2060\ufeff]+$", "", self._passwort)
         if self.server == "smtp.gmail.com":
             passwort = re.sub(r"[^A-Za-z0-9]", "", passwort)
         versuche = [passwort] + ([passwort.strip(" ")] if passwort.strip(" ") != passwort and passwort.strip(" ") else [])
@@ -220,11 +219,11 @@ class Sender:
                 s.login(self.benutzer, passwort)
         except UnicodeError:
             _still(s.close)
-            raise AnmeldeFehler("Das Passwort enthält Zeichen, die der Mailserver nicht annimmt. Bitte von Hand eintippen.")
+            raise AnmeldeFehler("Das Passwort enthält Zeichen, die der Mailserver nicht annimmt. Bitte von Hand eintippen.") from None
         except smtplib.SMTPServerDisconnected:
             _still(s.close)
             raise AnmeldeFehler("Anmeldung abgelehnt (Server hat die Verbindung beendet). Passwort prüfen."
-                                + (" Gmail braucht ein App-Passwort." if self.server == "smtp.gmail.com" else ""))
+                                + (" Gmail braucht ein App-Passwort." if self.server == "smtp.gmail.com" else "")) from None
         except smtplib.SMTPAuthenticationError as e:
             _still(s.close)
             if self.server in ("smtp.web.de", "mail.gmx.net"):
@@ -238,10 +237,10 @@ class Sender:
                          "nicht das normale Google-Passwort. Und: Absender-Adresse muss genau das Google-Konto sein.")
             else:
                 hilfe = "Manche Anbieter verlangen ein eigenes App-Passwort."
-            raise AnmeldeFehler("Anmeldung abgelehnt (Code %s). Passwort prüfen. %s" % (e.smtp_code, hilfe))
+            raise AnmeldeFehler("Anmeldung abgelehnt (Code %s). Passwort prüfen. %s" % (e.smtp_code, hilfe)) from e
         except (OSError, smtplib.SMTPException) as e:
             _still(s.close)
-            raise VerbindungsFehler("Anmeldung nicht möglich (%s)" % type(e).__name__)
+            raise VerbindungsFehler("Anmeldung nicht möglich (%s)" % type(e).__name__) from e
         return s
 
     def senden(self, msg, absender_adresse, alle_empfaenger, kunden_empfaenger=None):
@@ -338,7 +337,7 @@ class Sender:
 def _still(f):
     try:
         f()
-    except Exception:
+    except Exception:  # noqa: BLE001, S110 (Aufräumen darf den eigentlichen Fehler nicht verdecken)
         pass
 
 
@@ -385,7 +384,7 @@ class GmailSender:
         except urllib.error.HTTPError as e:
             try:
                 grund = json.loads(e.read(64 * 1024).decode("utf-8")).get("error", {}).get("message", "")
-            except Exception:
+            except Exception:  # noqa: BLE001 (fremde Antwort, der Statuscode reicht als Grund)
                 grund = ""
             grund = _antwort(grund or str(e.code))
             if e.code in (401, 403):
@@ -418,7 +417,7 @@ def _antwort(roh):
 def _serverText(empfaenger):
     try:
         return _antwort(next(iter(empfaenger.values()))[1])
-    except Exception:
+    except (StopIteration, IndexError, TypeError, AttributeError):
         return "ohne Begründung"
 
 
@@ -475,7 +474,7 @@ class Protokoll:
         if not os.path.exists(self.pfad):
             return [], None
         try:
-            with open(self.pfad, "r", encoding="utf-8-sig", newline="") as f:
+            with open(self.pfad, encoding="utf-8-sig", newline="") as f:
                 roh = list(csv.reader(f, delimiter=";"))
         except PermissionError:
             return [], "Das Versandprotokoll ist gesperrt. Bitte in Excel schließen."

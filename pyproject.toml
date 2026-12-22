@@ -1,0 +1,25 @@
+# Nur Einstellungen für die Prüfwerkzeuge, kein Paket.
+[tool.ruff]
+target-version = "py39"               # läuft auf den Rechnern im Büro ab Python 3.9
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "BLE", "S110", "S112", "C4", "PLE", "RUF100", "UP"]
+ignore = ["UP031"]                    # %-Formate sind hier durchgehend der Stil, kein Fehler
+
+[tool.ruff.lint.flake8-comprehensions]
+allow-dict-calls-with-keyword-arguments = true
+
+[tool.mypy]
+python_version = "3.12"
+disallow_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+ignore_missing_imports = true
+exclude = ["tests/"]
+
+[tool.coverage.run]
+source = ["."]
+omit = ["tests/*"]
+branch = true
+patch = ["subprocess"]                # der Prüfstand startet das Programm auch als eigenen Prozess

@@ -1,12 +1,12 @@
 """Erzeugt einfache Test-Rechnungen (Text-PDF, Helvetica) ohne Zusatzpakete."""
-import os, sys
 
 def pdf(pfad, zeilen):
     inhalt = ["BT /F1 10 Tf"]
     y = 800
     for z in zeilen:
         if z is None:
-            y -= 14; continue
+            y -= 14
+            continue
         x = 50
         if isinstance(z, tuple):
             x, z = z

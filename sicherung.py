@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Rechnungsversand, Teil 6: automatische doppelte Sicherung (nur lokale Version).
 
 Alles wird an zwei Orten gesichert, ohne dass jemand daran denken muss:
@@ -129,7 +128,7 @@ class Sicherung:
         self.wecker = threading.Event()
         self.status = {"1": {}, "2": {}}
         try:
-            with open(self.konfig_pfad, "r", encoding="utf-8") as f:
+            with open(self.konfig_pfad, encoding="utf-8") as f:
                 k = json.load(f)
         except (OSError, ValueError):
             k = {}
@@ -159,7 +158,7 @@ class Sicherung:
 
     def _marke(self, ordner):
         try:
-            with open(os.path.join(ordner, MARKE), "r", encoding="utf-8") as f:
+            with open(os.path.join(ordner, MARKE), encoding="utf-8") as f:
                 return f.read(200).split("\n")[0].strip()
         except (OSError, ValueError):
             return ""
@@ -193,7 +192,7 @@ class Sicherung:
         try:
             ziel = self._anlegen(gewaehlt)
         except OSError as e:
-            raise OrtFehler("In diesen Ordner lässt sich nicht schreiben (%s)." % (e.strerror or e))
+            raise OrtFehler("In diesen Ordner lässt sich nicht schreiben (%s)." % (e.strerror or e)) from e
         with self.schloss:
             vorher = self.orte["2"], self.status["2"]
             self.orte["2"], self.status["2"] = ziel, {}
@@ -394,7 +393,7 @@ class Sicherung:
                 except OrtFehler as e:
                     gut = False
                     self.status[nr]["fehler"] = str(e)
-                except Exception as e:     # nie abstürzen: sichtbar machen
+                except Exception as e:  # noqa: BLE001 (nie abstürzen, sondern sichtbar machen)
                     gut = False
                     grund = getattr(e, "strerror", None) or str(e) or type(e).__name__
                     self.status[nr]["fehler"] = "Sichern ging nicht: %s" % grund[:160]

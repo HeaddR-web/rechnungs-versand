@@ -17,3 +17,7 @@ Daten/
 lib/
 *.pdf
 *.csv
+.coverage
+.coverage.*
+.mypy_cache/
+.ruff_cache/

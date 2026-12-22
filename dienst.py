@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Rechnungsversand, lokaler Dienst.
 
 Start: "python3 dienst.py" (mit erfundenen Daten: "python3 demo.py").
@@ -47,12 +46,12 @@ ORDNER = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 if not GEPACKT:
     sys.path.insert(0, os.path.join(ORDNER, "lib"))
 
-import erechnung                        # noqa: E402
-import zugang                           # noqa: E402
-import kunden as kundentabelle          # noqa: E402
-import rechnung_lesen                   # noqa: E402
-import sicherung as sicherungen          # noqa: E402
-import versand                          # noqa: E402
+import erechnung  # noqa: E402
+import kunden as kundentabelle  # noqa: E402
+import rechnung_lesen  # noqa: E402
+import sicherung as sicherungen  # noqa: E402
+import versand  # noqa: E402
+import zugang  # noqa: E402
 
 SUPPORT_ADRESSE = os.environ.get("RV_SUPPORT_ADRESSE", "").strip()   # Ziel von "Problem melden" (Web: Pflicht-Einstellung)
 HOST = "127.0.0.1"
@@ -73,8 +72,8 @@ def wach_halten(an):
     try:
         import ctypes
         ctypes.windll.kernel32.SetThreadExecutionState(0x80000001 if an else 0x80000000)
-    except Exception:
-        pass
+    except (ImportError, AttributeError, OSError):
+        pass    # nur Komfort: ohne den Aufruf kann der Rechner während des Versands einschlafen
 
 
 def ordner_dialog(ausgabe, titel="Ordner mit den Rechnungen"):
@@ -201,7 +200,7 @@ def kopie_empfaenger(e, empfaenger):
 def lies_vorgabe():
     """Für wen diese Ausgabe gebaut wurde (vorgabe.json neben dem Programmcode, siehe skripte\\paket-bauen.ps1)."""
     try:
-        with open(os.path.join(ORDNER, "vorgabe.json"), "r", encoding="utf-8-sig") as f:
+        with open(os.path.join(ORDNER, "vorgabe.json"), encoding="utf-8-sig") as f:
             station = json.load(f).get("station", "")
     except (OSError, ValueError, AttributeError):
         return {"station": ""}
@@ -250,8 +249,8 @@ def eigene_dateien():
             puffer = ctypes.create_unicode_buffer(wintypes.MAX_PATH)
             if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, puffer) == 0 and puffer.value:
                 return puffer.value
-        except Exception:
-            pass
+        except (ImportError, AttributeError, OSError, ValueError):
+            pass    # dann der übliche Ort unten
     return os.path.join(os.path.expanduser("~"), "Documents")
 
 
@@ -320,11 +319,12 @@ def lies_einstellungen(pfad):
             return e, ["einstellungen.ini fehlt und lässt sich nicht anlegen"]
     cp = configparser.ConfigParser(interpolation=None)
     try:
-        with open(pfad, "r", encoding="utf-8-sig") as f:
+        with open(pfad, encoding="utf-8-sig") as f:
             cp.read_file(f)
     except (OSError, UnicodeDecodeError, configparser.Error) as ex:
         return e, ["einstellungen.ini ist nicht lesbar (%s)" % type(ex).__name__]
-    hole = lambda s, k, d="": cp.get(s, k, fallback=d).strip()
+    def hole(s, k, d=""):
+        return cp.get(s, k, fallback=d).strip()
     e["name"] = hole("absender", "name")[:120]
     e["adresse"] = hole("absender", "adresse")
     e["server"] = hole("smtp", "server", "smtp.web.de")
@@ -462,7 +462,7 @@ class Kern:
             self.ordner = start_ordner
         else:
             try:
-                with open(self.zustand_pfad, "r", encoding="utf-8") as f:
+                with open(self.zustand_pfad, encoding="utf-8") as f:
                     o = json.load(f).get("ordner", "")
                 if isinstance(o, str) and os.path.isabs(o) and os.path.isdir(o):
                     self.ordner = o
@@ -574,9 +574,9 @@ class Kern:
         try:
             kundentabelle.schreibe_zeilen(self.kunden_pfad, zeilen)
         except PermissionError:
-            raise Fehler(409, "Die Kundentabelle ist gerade in Excel geöffnet. Bitte Excel schließen und noch einmal speichern.")
+            raise Fehler(409, "Die Kundentabelle ist gerade in Excel geöffnet. Bitte Excel schließen und noch einmal speichern.") from None
         except ValueError as ex:
-            raise Fehler(400, str(ex))
+            raise Fehler(400, str(ex)) from ex
         try:
             self._einlesen()
         except Fehler as e:
@@ -642,7 +642,7 @@ class Kern:
                 if not 0 <= paket <= 100 or not 1 <= paket_pause <= 60:
                     raise ValueError
             except ValueError:
-                raise Fehler(400, "Schonender Versand: höchstens 100 Mails je Päckchen und 1 bis 60 Minuten Pause.")
+                raise Fehler(400, "Schonender Versand: höchstens 100 Mails je Päckchen und 1 bis 60 Minuten Pause.") from None
             name = name.strip() if isinstance(name, str) else ""
             adresse = adresse.strip() if isinstance(adresse, str) else ""
             if not name or len(name) > 120 or re.search("[\\x00-\\x1f\\x7f\"]", name):
@@ -660,7 +660,7 @@ class Kern:
                 if not 1 <= port <= 65535:
                     raise ValueError
             except (TypeError, ValueError):
-                raise Fehler(400, "Der Port muss eine Zahl sein (meist 587 oder 465).")
+                raise Fehler(400, "Der Port muss eine Zahl sein (meist 587 oder 465).") from None
             erlaubt = ("starttls", "ssl", "keine") if server in versand.LOKAL else ("starttls", "ssl")
             sicherheit = sicherheit if sicherheit in erlaubt else e["sicherheit"]
             if sicherheit not in erlaubt:
@@ -688,7 +688,7 @@ class Kern:
 
     def mailtext(self):
         try:
-            with open(self.mailtext_pfad, "r", encoding="utf-8") as f:
+            with open(self.mailtext_pfad, encoding="utf-8") as f:
                 m = json.load(f)
             if (isinstance(m, dict) and m.get("freigegeben") is True
                     and not versand.pruefe_vorlage(m.get("betreff"), m.get("text"))):
@@ -716,7 +716,7 @@ class Kern:
     def _anpassungen(self):
         """{sha256 der PDF: {"betreff", "text", "rechnungsnummer", "zeit"}} – nur gültige Einträge."""
         try:
-            with open(self.anpassungen_pfad, "r", encoding="utf-8") as f:
+            with open(self.anpassungen_pfad, encoding="utf-8") as f:
                 roh = json.load(f)
         except (OSError, ValueError):
             return {}
@@ -755,7 +755,7 @@ class Kern:
     def _ausnahmen_ohne(self):
         """{sha256 der PDF: {"rechnungsnummer", "kundennummer", "zeit"}}"""
         try:
-            with open(self.ohne_pfad, "r", encoding="utf-8") as f:
+            with open(self.ohne_pfad, encoding="utf-8") as f:
                 roh = json.load(f)
         except (OSError, ValueError):
             return {}
@@ -804,12 +804,12 @@ class Kern:
         try:
             subprocess.run(dialog_befehl(ausgabe, titel), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                            timeout=900, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-            with open(ausgabe, "r", encoding="utf-8") as f:
+            with open(ausgabe, encoding="utf-8") as f:
                 return f.read().strip()
         except FileNotFoundError:
             return ""
         except (OSError, subprocess.SubprocessError):
-            raise Fehler(500, "Das Auswahlfenster ließ sich nicht öffnen.")
+            raise Fehler(500, "Das Auswahlfenster ließ sich nicht öffnen.") from None
         finally:
             try:
                 os.remove(ausgabe)
@@ -828,11 +828,11 @@ class Kern:
             os.makedirs(ziel, exist_ok=True)
         try:
             if os.name == "nt":
-                os.startfile(ziel)  # noqa: fester Pfad
+                os.startfile(ziel)  # fester Pfad, kein Wert aus der Anfrage
             else:
                 subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", ziel])
         except OSError as e:
-            raise Fehler(500, "Ordner ließ sich nicht öffnen (%s)" % (e.strerror or "Fehler"))
+            raise Fehler(500, "Ordner ließ sich nicht öffnen (%s)" % (e.strerror or "Fehler")) from e
 
     def sicherung(self):
         """Alle Daten (Kunden, Einstellungen, Protokoll, Archiv) als ZIP in einen gewählten Ordner."""
@@ -869,7 +869,7 @@ class Kern:
                         os.remove(tmp)
                     except OSError:
                         pass
-                    raise Fehler(507, "Sicherung ging nicht (%s)" % (e.strerror or type(e).__name__))
+                    raise Fehler(507, "Sicherung ging nicht (%s)" % (e.strerror or type(e).__name__)) from e
             self._zustand_setzen("letzte_sicherung", jetzt())
             return name
         finally:
@@ -877,7 +877,7 @@ class Kern:
 
     def _zustand(self):
         try:
-            with open(self.zustand_pfad, "r", encoding="utf-8") as f:
+            with open(self.zustand_pfad, encoding="utf-8") as f:
                 z = json.load(f)
             return z if isinstance(z, dict) else {}
         except (OSError, ValueError):
@@ -907,7 +907,7 @@ class Kern:
             try:
                 self.sicherer.ort2_setzen(ziel)
             except sicherungen.OrtFehler as ex:
-                raise Fehler(400, str(ex))
+                raise Fehler(400, str(ex)) from ex
             return True
         finally:
             self.dialog_schloss.release()
@@ -1034,7 +1034,7 @@ class Kern:
                            if n.lower().endswith(".pdf") and not n.startswith((".", "~$"))
                            and os.path.isfile(os.path.join(quelle, n)))
         except OSError as e:
-            raise Fehler(400, "Der bisherige Ordner ist nicht lesbar (%s). Steckt der Stick noch?" % (e.strerror or "Fehler"))
+            raise Fehler(400, "Der bisherige Ordner ist nicht lesbar (%s). Steckt der Stick noch?" % (e.strerror or "Fehler")) from e
         if len(namen) > MAX_DATEIEN:
             raise Fehler(400, "Im bisherigen Ordner liegen mehr als %d PDFs." % MAX_DATEIEN)
         neu = []
@@ -1051,7 +1051,7 @@ class Kern:
                     os.remove(nach)
                 except OSError:
                     pass
-            raise Fehler(500, "Die PDFs ließen sich nicht kopieren (%s). Es wurde nichts kopiert." % (e.strerror or type(e).__name__))
+            raise Fehler(500, "Die PDFs ließen sich nicht kopieren (%s). Es wurde nichts kopiert." % (e.strerror or type(e).__name__)) from e
         return len(neu)
 
     def projekt_anlegen(self, name, mitnehmen=False):
@@ -1072,7 +1072,7 @@ class Kern:
             try:
                 os.makedirs(pfad, exist_ok=True)     # gibt es den Ordner schon, wird er übernommen (nichts gelöscht)
             except OSError as e:
-                raise Fehler(500, "Der Ordner ließ sich nicht anlegen (%s)." % (e.strerror or type(e).__name__))
+                raise Fehler(500, "Der Ordner ließ sich nicht anlegen (%s)." % (e.strerror or type(e).__name__)) from e
             self.projekt_kopiert = self._pdfs_kopieren(self.ordner, pfad) if mitnehmen else 0
             liste.append({"name": name, "pfad": pfad})
             self._projekt_setzen(liste, pfad)
@@ -1118,7 +1118,7 @@ class Kern:
         try:
             namen = sorted(os.listdir(self.ordner), key=lambda n: n.lower())
         except OSError as e:
-            raise Fehler(400, "Ordner nicht lesbar (%s). Steckt der Stick noch?" % (e.strerror or "Fehler"))
+            raise Fehler(400, "Ordner nicht lesbar (%s). Steckt der Stick noch?" % (e.strerror or "Fehler")) from e
         pdfs = [n for n in namen if n.lower().endswith(".pdf") and not n.startswith((".", "~$"))]
         if len(pdfs) > MAX_DATEIEN:
             raise Fehler(400, "Im Ordner liegen mehr als %d PDFs. Bitte je Monat einen Ordner." % MAX_DATEIEN)
@@ -1167,7 +1167,7 @@ class Kern:
         elif lesbar and self.einst["erechnung"]:
             try:
                 xml_neu, er, f_er = self._erechnung(erg, kunde)
-            except Exception as ex:   # nie abstürzen
+            except Exception as ex:  # noqa: BLE001 (fremde PDF: Fehler sperrt die Rechnung, nicht den Dienst)
                 f_er = ["E-Rechnung: interner Fehler (%s)" % type(ex).__name__]
             if f_er and not fehler:
                 # Einziger Grund der Sperre ist die E-Rechnung -> "Optionen…" anbieten
@@ -1384,7 +1384,7 @@ class Kern:
         try:
             token, neu = zugang.zugriffs_token(z["art"], self.oauth_konfig, z["geheim"])
         except zugang.ZugangsFehler as ex:
-            raise versand.AnmeldeFehler("%s Bitte unter Einstellungen neu anmelden." % ex)
+            raise versand.AnmeldeFehler("%s Bitte unter Einstellungen neu anmelden." % ex) from ex
         if neu != z["geheim"]:
             self.tresor.schreibe(z["art"], z["konto"], neu, z.get("bindung"))
         if z["art"] == "google":
@@ -1400,7 +1400,7 @@ class Kern:
             try:
                 self.anmeldung = zugang.Anmeldung(anbieter, self.oauth_konfig, webbrowser.open)
             except zugang.ZugangsFehler as ex:
-                raise Fehler(400, str(ex))
+                raise Fehler(400, str(ex)) from ex
         self.anmeldung.starten()
 
     def _anmeldung_uebernehmen(self):
@@ -1468,7 +1468,7 @@ class Kern:
             status, meldung = s.senden(msg, e["adresse"], [SUPPORT_ADRESSE], [SUPPORT_ADRESSE])
             s.schliessen()
         except (versand.AnmeldeFehler, versand.VerbindungsFehler) as ex:
-            raise Fehler(400, str(ex))
+            raise Fehler(400, str(ex)) from ex
         if status != "gesendet":
             raise Fehler(502, "Meldung ging nicht raus: %s" % (meldung or status))
         self.letzte_meldung = time.time()
@@ -1491,7 +1491,7 @@ class Kern:
                   "Letzter Lauf: %s %s" % (self.lauf.get("ende", ""), self.lauf.get("fehler", "")),
                   "", "--- fehlerprotokoll.txt (Ende) ---"]
         try:
-            with open(os.path.join(self.daten, "fehlerprotokoll.txt"), "r", encoding="utf-8", errors="replace") as f:
+            with open(os.path.join(self.daten, "fehlerprotokoll.txt"), encoding="utf-8", errors="replace") as f:
                 f.seek(0, 2)
                 f.seek(max(0, f.tell() - 20000))
                 zeilen.append(f.read())
@@ -1590,7 +1590,7 @@ class Kern:
     def _sperre_anderer_pc(self):
         """Name des anderen PCs, wenn dort gerade (letzte 2 Stunden) ein Versand mit diesem Datenordner läuft."""
         try:
-            with open(self._sperre_pfad(), "r", encoding="utf-8") as f:
+            with open(self._sperre_pfad(), encoding="utf-8") as f:
                 s = json.load(f)
             if s.get("pc") != socket.gethostname() and time.time() - float(s.get("zeit", 0)) < 7200:
                 return str(s.get("pc"))[:60]
@@ -1682,7 +1682,7 @@ class Kern:
                     continue
                 try:
                     anhang = self._anhang_bauen(r, roh)
-                except Exception as ex:
+                except Exception as ex:  # noqa: BLE001 (nicht einbettbar heißt auslassen und melden)
                     self._melde(name, "ausgelassen", "E-Rechnung ließ sich nicht einbetten (%s)" % type(ex).__name__)
                     continue
                 if not test:
@@ -1758,10 +1758,10 @@ class Kern:
                 if status == "gesendet":       # am wirklich gesendeten Anhang ablesen, nicht an der Einstellung
                     try:
                         mit_er = bool(erechnung.lies_eingebettet(anhang))
-                    except Exception:
+                    except Exception:  # noqa: BLE001 (Versand ist schon durch, hier geht es nur um die Anzeige)
                         mit_er = None
                 self._melde(name, status, meldung, ", ".join(empfaenger), mit_er)
-                fehl_folge =fehl_folge + 1 if status == "fehlgeschlagen" else 0
+                fehl_folge = fehl_folge + 1 if status == "fehlgeschlagen" else 0
                 if fehl_folge >= MAX_FEHL_FOLGE:
                     # Manche Anbieter bremsen mit dauerhaften Fehlercodes (5xx). Nicht weiter gegen
                     # das Konto anrennen (Sperrgefahr) – anhalten, der Rest kann später raus.
@@ -1780,7 +1780,7 @@ class Kern:
                     except (versand.AnmeldeFehler, versand.VerbindungsFehler) as ex:
                         schluss = "%s Der Rest wurde nicht gesendet." % ex
                         break
-        except Exception as ex:  # nie still sterben: der Lauf muss sichtbar enden
+        except Exception as ex:  # noqa: BLE001 (der Lauf muss sichtbar enden)
             schluss = "Unerwarteter Fehler (%s). Versand angehalten." % type(ex).__name__
             try:   # Stelle festhalten (ohne Variablen, also ohne Passwort)
                 import traceback
@@ -1800,7 +1800,7 @@ class Kern:
                     self._einlesen()
                 except Fehler as ex:
                     self.lese_fehler = ex.text
-                except Exception as ex:
+                except Exception as ex:  # noqa: BLE001 (der Lauf muss sichtbar enden)
                     self.lese_fehler = "Neu einlesen nach dem Versand ging nicht (%s)" % type(ex).__name__
                 self.lauf["fehler"] = schluss
                 self.lauf["ende"] = jetzt()
@@ -1828,7 +1828,7 @@ class Kern:
         alt = r["erg"]
         try:
             neu = rechnung_lesen.lies_bytes(anhang, r["name"])
-        except Exception as ex:
+        except Exception as ex:  # noqa: BLE001 (nicht lesbar heißt nicht senden)
             return ["fertige PDF nicht lesbar (%s)" % type(ex).__name__]
         probleme = list(neu.get("fehler") or [])
         for feld, text in (("rechnungsnummer", "Rechnungsnummer"), ("kundennummer", "Kundennummer"),
@@ -1895,7 +1895,7 @@ class Kern:
             groesse = len(anhang)
             if r["status"] != "klaeren":    # dieselbe Endkontrolle wie beim Senden
                 endkontrolle = self._endkontrolle(r, anhang)
-        except Exception as ex:
+        except Exception as ex:  # noqa: BLE001 (die Vorschau zeigt den Grund an)
             anhang_fehler = "E-Rechnung ließ sich nicht einbetten (%s)" % type(ex).__name__
         xml = r.get("xml_neu")
         if not xml and alt.get("xml_vorhanden") and not r.get("ohne_er"):
@@ -1932,7 +1932,7 @@ class Kern:
         try:
             pdf = self._anhang_bauen(r, roh)
         except Exception as ex:
-            raise Fehler(400, "E-Rechnung ließ sich nicht einbetten (%s)" % type(ex).__name__)
+            raise Fehler(400, "E-Rechnung ließ sich nicht einbetten (%s)" % type(ex).__name__) from ex
         stamm = re.sub(r"[^A-Za-z0-9ÄÖÜäöüß._ -]", "_", os.path.splitext(r["name"])[0]).strip(" .")[:100] or "rechnung"
         return "VORSCHAU %s.pdf" % stamm, pdf
 
@@ -1991,7 +1991,7 @@ class Kern:
                 continue
             try:
                 erg = rechnung_lesen.lies_bytes(roh, datei)
-            except Exception:
+            except Exception:  # noqa: BLE001, S112 (unlesbare Kopie ist nicht die gesuchte)
                 continue
             if erg.get("rechnungsnummer") == z["rechnungsnummer"] and erg.get("datum") == z["rechnungsdatum"]:
                 return name, roh
@@ -2042,7 +2042,7 @@ class Kern:
         with self.schloss:
             try:
                 self._anmeldung_uebernehmen()
-            except Exception as ex:
+            except Exception as ex:  # noqa: BLE001 (wird als Meldung angezeigt)
                 self.anmeldung, self.anmeldung_meldung = None, "Anmeldung ließ sich nicht speichern (%s)." % type(ex).__name__
             zeilen, prot_fehler = self.protokoll.lies() if not self.lauf["aktiv"] else ([], None)
             letzte = {}
@@ -2161,7 +2161,7 @@ def baue_handler(kern, token, port):
                 self._json(e.status, {"fehler": e.text})
             except OSError as e:
                 self._json(507, {"fehler": "Platte: %s" % (e.strerror or type(e).__name__)[:160]})
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001 (letzte Schranke der Schnittstelle, Antwort statt Abbruch)
                 self._json(500, {"fehler": "interner Fehler (%s)" % type(e).__name__})
 
         def do_GET(self):
@@ -2202,7 +2202,7 @@ def baue_handler(kern, token, port):
                 if teile.query or not self._cookie_ok():
                     roh = ("<!doctype html><meta charset=utf-8><title>Rechnungsversand</title><body style='font-family:"
                            "Segoe UI,sans-serif;padding:40px'><h2>Kein Zugang</h2><p>Bitte den Rechnungsversand über das "
-                           "Symbol auf dem Desktop oder im Startmenü öffnen.</p></body>").encode("utf-8")
+                           "Symbol auf dem Desktop oder im Startmenü öffnen.</p></body>").encode()
                     self._antwort(403, roh, "text/html; charset=utf-8")
                     return
                 with open(os.path.join(ORDNER, SEITE), "rb") as f:
@@ -2228,14 +2228,14 @@ def baue_handler(kern, token, port):
             try:
                 laenge = int(self.headers.get("Content-Length", ""))
             except ValueError:
-                raise Fehler(411, "Länge fehlt")
+                raise Fehler(411, "Länge fehlt") from None
             if not 0 <= laenge <= MAX_ANFRAGE:
                 raise Fehler(413, "Anfrage zu groß")
             self._gelesen = True
             try:
                 obj = json.loads(self.rfile.read(laenge).decode("utf-8")) if laenge else {}
             except (ValueError, UnicodeDecodeError):
-                raise Fehler(400, "kein gültiges JSON")
+                raise Fehler(400, "kein gültiges JSON") from None
             if not isinstance(obj, dict):
                 raise Fehler(400, "kein gültiges JSON")
             return obj
@@ -2380,8 +2380,8 @@ def hinweis(text):
         try:
             import ctypes
             ctypes.windll.user32.MessageBoxW(None, text, "Rechnungsversand", 0x40)
-        except Exception:
-            pass
+        except (ImportError, AttributeError, OSError):
+            pass    # ohne Konsole und ohne Fenster gibt es keinen weiteren Weg, etwas anzuzeigen
 
 
 def _sitzungs_pfad(daten):
@@ -2429,7 +2429,7 @@ def sitzung_loeschen(daten):
     """Sitzungsdatei beim Beenden entfernen – aber nur die eigene (gleiche Prozessnummer)."""
     try:
         pfad = _sitzungs_pfad(daten)
-        with open(pfad, "r", encoding="utf-8") as f:
+        with open(pfad, encoding="utf-8") as f:
             eigene = json.load(f).get("pid") == os.getpid()
         if eigene:          # erst nach dem Schließen löschen (Windows löscht keine offene Datei)
             os.remove(pfad)
@@ -2447,7 +2447,7 @@ def sitzung_pruefen(daten):
     Schlüssel einen Beweis über eine frische Zufallszahl bilden. Ein fremdes Programm, das sich
     nach dem Beenden auf den alten Port gesetzt hat, kann das nicht."""
     try:
-        with open(_sitzungs_pfad(daten), "r", encoding="utf-8") as f:
+        with open(_sitzungs_pfad(daten), encoding="utf-8") as f:
             s = json.load(f)
         port, token = int(s["port"]), str(s["token"])
         token.encode("ascii")
@@ -2542,17 +2542,23 @@ def main(argv):
     try:  # Schalter nur für den Prüfstand
         while i < len(argv):
             if argv[i] == "--port":
-                port, port_fest = int(argv[i + 1]), True; i += 2
+                port, port_fest = int(argv[i + 1]), True
+                i += 2
             elif argv[i] == "--daten":
-                daten = os.path.abspath(argv[i + 1]); i += 2
+                daten = os.path.abspath(argv[i + 1])
+                i += 2
             elif argv[i] == "--einstellungen":
-                einst = os.path.abspath(argv[i + 1]); i += 2
+                einst = os.path.abspath(argv[i + 1])
+                i += 2
             elif argv[i] == "--kunden":
-                kunden_pfad = os.path.abspath(argv[i + 1]); i += 2
+                kunden_pfad = os.path.abspath(argv[i + 1])
+                i += 2
             elif argv[i] == "--ordner":
-                start_ordner = os.path.abspath(argv[i + 1]); i += 2
+                start_ordner = os.path.abspath(argv[i + 1])
+                i += 2
             elif argv[i] == "--kein-browser":
-                browser = False; i += 1
+                browser = False
+                i += 1
             else:
                 raise ValueError(argv[i])
     except (ValueError, IndexError):
@@ -2562,11 +2568,14 @@ def main(argv):
     kunden_pfad = kunden_pfad or os.path.join(daten, "kunden.xlsx")
     print("Rechnungsversand")
     print("================")
-    if sys.version_info < (3, 9):
+    if sys.version_info < (3, 9):  # noqa: UP036 (verständliche Meldung statt Absturz auf alten Rechnern)
         hinweis("Python ist zu alt (mindestens 3.9 nötig).")
         return 1
     try:
-        import pypdf, openpyxl, lxml, facturx  # noqa: F401
+        import facturx  # noqa: F401 (hier zählt nur, ob es da ist)
+        import lxml  # noqa: F401
+        import openpyxl  # noqa: F401
+        import pypdf  # noqa: F401
     except ImportError as e:
         hinweis("Es fehlt ein Paket (%s). Bitte einmal ausführen: pip install -r requirements.txt" % str(e)[:120])
         return 4

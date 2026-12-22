@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Rechnungsversand, Teil 2: die Kundentabelle (kunden.xlsx) lesen.
 
 Spalten (Kopfzeile in Zeile 1, Reihenfolge egal, Groß/Klein egal):
@@ -92,7 +91,7 @@ def lies_kunden(pfad):
         buch = load_workbook(pfad, read_only=True, data_only=True)
     except PermissionError:
         return {}, ["Kundentabelle ist gesperrt. Bitte in Excel schließen und neu einlesen."]
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 (openpyxl wirft bei kaputten Dateien sehr verschiedene Fehler)
         return {}, ["Kundentabelle nicht lesbar (%s)" % type(e).__name__]
     try:
         blatt = buch.worksheets[0]
@@ -162,7 +161,7 @@ def lies_kunden(pfad):
             if kaputt:
                 probleme.append("Zeile %d (Kunde %s): E-Mail-Adresse ungültig: %s" % (znr, nr, kaputt[0][:60]))
                 continue
-            if len(set(m.lower() for m in mails)) != len(mails):
+            if len({m.lower() for m in mails}) != len(mails):
                 probleme.append("Zeile %d (Kunde %s): dieselbe E-Mail-Adresse doppelt" % (znr, nr))
                 continue
             kunden[nr] = {"nr": nr, "name": name[:120], "mails": mails,
@@ -171,12 +170,12 @@ def lies_kunden(pfad):
         for nr in doppelt:
             kunden.pop(nr, None)
         return kunden, probleme
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 (openpyxl liest erst hier wirklich)
         return {}, ["Kundentabelle nicht lesbar (%s)" % type(e).__name__]
     finally:
         try:
             buch.close()
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 (Schließen darf das Ergebnis nicht verwerfen)
             pass
 
 
@@ -211,7 +210,7 @@ def pruefe_eingabe(nr, name, mail, anrede, versand, erechnung=True):
     kaputt = [m for m in mails if not mail_ok(m)]
     if kaputt:
         fehler.append("Diese E-Mail-Adresse stimmt nicht: %s" % kaputt[0][:60])
-    if len(set(m.lower() for m in mails)) != len(mails):
+    if len({m.lower() for m in mails}) != len(mails):
         fehler.append("Dieselbe E-Mail-Adresse steht doppelt drin.")
     return {"nr": nr, "name": name, "mail": "; ".join(mails), "anrede": anrede,
             "versand": versand is True, "erechnung": erechnung is not False}, fehler
@@ -236,14 +235,15 @@ def alle_zeilen(pfad):
     from openpyxl import load_workbook
     try:
         buch = load_workbook(pfad, read_only=True, data_only=True)
-    except Exception:
+    except Exception:  # noqa: BLE001 (ohne lesbare Tabelle keine Vorschläge)
         return []
     try:
         blatt = buch.worksheets[0]
         spalte = _spalten(blatt)
         if "nr" not in spalte:
             return []
-        hole = lambda z, a: _zelle(z[spalte[a]]) if a in spalte and spalte[a] < len(z) else ""
+        def hole(z, a):
+            return _zelle(z[spalte[a]]) if a in spalte and spalte[a] < len(z) else ""
         aus = []
         for znr, z in enumerate(blatt.iter_rows(min_row=2, values_only=True), 2):
             if znr > MAX_ZEILEN + 1:
@@ -269,7 +269,7 @@ def alle_zeilen(pfad):
     finally:
         try:
             buch.close()
-        except Exception:
+        except Exception:  # noqa: BLE001, S110 (Schließen darf das Ergebnis nicht verwerfen)
             pass
 
 

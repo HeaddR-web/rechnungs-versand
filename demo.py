@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Demo ohne echte Mails und ohne echte Daten.
 
 Legt in einem Temp-Ordner erfundene Rechnungen im Layout der Kasse, eine Kundentabelle und einen
@@ -21,11 +20,12 @@ import time
 
 HIER = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HIER, os.path.join(HIER, "tests")]
-import dienst                                       # noqa: E402
-import kunden                                       # noqa: E402
-import sicherung                                    # noqa: E402
-import versand                                      # noqa: E402
 from kassen_pdf import rechnung as kassen_rechnung  # noqa: E402
+
+import dienst  # noqa: E402
+import kunden  # noqa: E402
+import sicherung  # noqa: E402
+import versand  # noqa: E402
 
 ABSENDER = ("Musterstation GmbH", "station@musterstation.example")
 ABGELEHNT = "alt@funke.example"          # Mailserver lehnt diese Adresse ab
@@ -62,7 +62,8 @@ class Attrappe(socketserver.ThreadingTCPServer):
 
 class Sitzung(socketserver.StreamRequestHandler):
     def handle(self):
-        w = lambda t: (self.wfile.write((t + "\r\n").encode("ascii")), self.wfile.flush())
+        def w(t):
+            return (self.wfile.write((t + "\r\n").encode("ascii")), self.wfile.flush())
         w("220 attrappe ESMTP")
         drin, an = False, []
         while True:
@@ -158,7 +159,7 @@ def link_zeigen(daten):
     pfad = dienst._sitzungs_pfad(daten)
     for _ in range(600):
         try:
-            with open(pfad, "r", encoding="utf-8") as f:
+            with open(pfad, encoding="utf-8") as f:
                 s = json.load(f)
             print("Demo läuft: http://127.0.0.1:%d/?zugang=%s" % (s["port"], s["token"]), flush=True)
             return

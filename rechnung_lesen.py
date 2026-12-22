@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Rechnungsversand, Teil 1: eine Rechnungs-PDF der Kasse lesen.
 
 Gelesen wird über die Position auf der Seite, nicht über die Reihenfolge im Text:
@@ -126,7 +125,7 @@ def _seiten_stuecke(roh):
     try:
         from pypdf import PdfReader
     except ImportError:
-        raise ValueError("Programmteil pypdf fehlt (Ordner lib unvollständig)")
+        raise ValueError("Programmteil pypdf fehlt (Ordner lib unvollständig)") from None
     try:
         leser = PdfReader(io.BytesIO(roh))
         if leser.is_encrypted:
@@ -161,8 +160,8 @@ def _seiten_stuecke(roh):
         return seiten
     except ValueError:
         raise
-    except Exception as e:  # pypdf wirft bei kaputten Dateien sehr verschiedene Fehler
-        raise ValueError("PDF nicht lesbar (%s)" % type(e).__name__)
+    except Exception as e:
+        raise ValueError("PDF nicht lesbar (%s)" % type(e).__name__) from e
 
 
 def _zeilen(stuecke):
@@ -212,7 +211,7 @@ def _empfaenger(stuecke):
         # nach oben weiter, solange die Zeilen dicht folgen und in Anschrift-Größe gedruckt sind
         darueber = sorted((s for s in links if s[0] > oben + ZEILEN_TOLERANZ), key=lambda s: s[0])
         grenze = max(s[0] for s in block)
-        for y, teile in sorted(((z[0], z[1]) for z in _zeilen(darueber)), key=lambda z: z[0]):
+        for y in sorted(z[0] for z in _zeilen(darueber)):
             zeile = [s for s in darueber if abs(s[0] - y) <= ZEILEN_TOLERANZ]
             if y - grenze > 30 or y > oben + 80 or any(getattr(s, "groesse", 0) < schrift - 1 for s in zeile):
                 break
@@ -457,7 +456,7 @@ def lies_kasse_details(seiten, kopf):
     im_block, block_ende = False, False
     zahl_text = []
     fuss_links = []
-    for i, (y, teile) in enumerate(rechnungsseite):
+    for y, teile in rechnungsseite:
         text = " ".join(t for _, t in teile)
         k = _kompakt(text)
         if k == "BETRAGEUR":
@@ -600,7 +599,7 @@ def lies_kasse_details(seiten, kopf):
     if verkaeufer["lastschrift"] and not verkaeufer["glaeubiger_id"]:
         fehler.append("Lastschrift ohne Gläubiger-ID")
     return {"positionen": positionen, "raten": raten, "mwst": mwst, "verkaeufer": verkaeufer,
-            "kaeufer": kaeufer, "kategorien": [(l, str(b)) for l, b in kategorien]}, fehler
+            "kaeufer": kaeufer, "kategorien": [(kat, str(b)) for kat, b in kategorien]}, fehler
 
 
 def eingebettete_xml(roh):
@@ -611,7 +610,7 @@ def eingebettete_xml(roh):
         for n in anh:
             if n.lower() in ("factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"):
                 return n
-    except Exception:
+    except Exception:  # noqa: BLE001, S110 (unlesbar heißt keine E-Rechnung gefunden)
         pass
     return ""
 
@@ -720,7 +719,7 @@ def lies_bytes(roh, dateiname):
             if kasse and not erg["fehler"]:
                 try:
                     erg["details"], erg["erechnung_fehler"] = lies_kasse_details(seiten, erg)
-                except Exception as e:   # nie abstürzen: dann eben keine E-Rechnung
+                except Exception as e:  # noqa: BLE001 (nie abstürzen, dann eben keine E-Rechnung)
                     erg["details"], erg["erechnung_fehler"] = None, ["Details nicht lesbar (%s)" % type(e).__name__]
         else:
             erg = lies_allgemein(seiten, dateiname)
@@ -730,7 +729,7 @@ def lies_bytes(roh, dateiname):
                 from pypdf import PdfReader
                 x = PdfReader(io.BytesIO(roh)).attachments[erg["xml_vorhanden"]][0]
                 erg["_xml"] = x if len(x) <= MAX_XML else b""
-            except Exception:
+            except Exception:  # noqa: BLE001 (None heißt weiter unten nicht prüfbar)
                 erg["_xml"] = None
     erg["sha256"] = hashlib.sha256(roh).hexdigest()
     erg["bytes"] = len(roh)

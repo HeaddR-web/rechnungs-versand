@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Sabotage-Lauf: baut je Mutant eine absichtlich kaputte Kopie des Programms und lässt den
 Prüfstand dagegen laufen. Gefangen gilt ein Mutant nur, wenn der Prüfstand mindestens eine
 FEHLER-Zeile druckt. ABSTURZ oder Exit-Code allein zählen nicht.
@@ -157,7 +156,7 @@ def lauf(nr, name, datei, alt, neu):
             if n.endswith((".py", ".html", ".ico")):
                 shutil.copy(os.path.join(QUELLE, n), ziel)
         pfad = os.path.join(ziel, datei)
-        with open(pfad, "r", encoding="utf-8") as f:
+        with open(pfad, encoding="utf-8") as f:
             text = f.read()
         if text.count(alt) != 1:
             return False, "M%02d NICHT GEBAUT (Stelle %d-mal gefunden): %s" % (nr, text.count(alt), name)

@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Automatische Testreihe für den Rechnungsversand.
 
 Aufruf:  python3 tests/pruefstand.py [--quelle PROGRAMMORDNER]
@@ -7,7 +6,19 @@ Alle Dateien entstehen in einem Temp-Ordner, der danach gelöscht wird.
 Jeder Fall druckt OK, FEHLER (eine Prüfung schlägt an), ABSTURZ (unerwartete Ausnahme) oder SKIP.
 Fälle, die Windows brauchen (Tresor, Dateisperren), laufen nur dort.
 """
-import base64, http.client, io, json, os, random, shutil, socket, socketserver, sys, tempfile, threading, time, traceback
+import base64
+import http.client
+import io
+import json
+import os
+import random
+import shutil
+import socketserver
+import sys
+import tempfile
+import threading
+import time
+import traceback
 from decimal import Decimal
 
 HIER = os.path.dirname(os.path.abspath(__file__))
@@ -16,9 +27,16 @@ if "--quelle" in sys.argv:                  # Sabotage-Lauf: eine veränderte Ko
     SRC = os.path.abspath(sys.argv[sys.argv.index("--quelle") + 1])
 sys.path[:0] = [SRC, HIER]
 
-import dienst, erechnung as ER, kunden as K, rechnung_lesen as RL, versand as V, zugang as Z  # noqa: E402
-from kassen_pdf import rechnung as kassen_rechnung, rechnung_neu as kassen_rechnung_neu  # noqa: E402
+from kassen_pdf import rechnung as kassen_rechnung  # noqa: E402
+from kassen_pdf import rechnung_neu as kassen_rechnung_neu  # noqa: E402
 from test_pdf import pdf as einfach_pdf  # noqa: E402
+
+import dienst  # noqa: E402
+import erechnung as ER  # noqa: E402
+import kunden as K  # noqa: E402
+import rechnung_lesen as RL  # noqa: E402
+import versand as V  # noqa: E402
+import zugang as Z  # noqa: E402
 
 TMP = tempfile.mkdtemp(prefix="rv-test-")
 if os.name != "nt":
@@ -41,7 +59,7 @@ def fall(name):
                 ERGEBNISSE.append((None, name, str(e), time.time() - t0))
             except AssertionError as e:
                 ERGEBNISSE.append((False, name, str(e) or "Annahme verletzt", time.time() - t0))
-            except Exception:
+            except Exception:  # noqa: BLE001 (ein Absturz ist ein eigenes Ergebnis)
                 ERGEBNISSE.append(("absturz", name, traceback.format_exc(limit=3), time.time() - t0))
         lauf.__name__ = name
         FAELLE.append(lauf)
@@ -79,7 +97,7 @@ UST_ID = "DE999999999"     # USt-IdNr. der Station (Pflicht nach EN 16931, Regel
 
 def zufalls_posten(rnd, n):
     p = []
-    for i in range(n):
+    for _i in range(n):
         preis = Decimal(rnd.randint(10, 9999)) / 100
         p.append(("%06d" % rnd.randint(1, 999999), "%02d.11." % rnd.randint(1, 24), str(rnd.randint(100, 999999)),
                   rnd.choice(["Brezn", "Käse Brezn", "Kaffee groß", "CocaC. 1,0l", "Öl-Pflege Spray", "Scheibenreiniger 5l", "Sandw. Hähn."]),
@@ -137,10 +155,13 @@ def _():
     for n, roh in faelle.items():
         open(os.path.join(o, n), "wb").write(roh)
     import pypdf
-    w = pypdf.PdfWriter(); w.add_blank_page(595, 842); w.encrypt("geheim")
+    w = pypdf.PdfWriter()
+    w.add_blank_page(595, 842)
+    w.encrypt("geheim")
     with open(os.path.join(o, "verschluesselt.pdf"), "wb") as f:
         w.write(f)
-    w = pypdf.PdfWriter(); w.add_blank_page(595, 842)
+    w = pypdf.PdfWriter()
+    w.add_blank_page(595, 842)
     with open(os.path.join(o, "scan_ohne_text.pdf"), "wb") as f:
         w.write(f)
     for n in os.listdir(o):
@@ -249,7 +270,8 @@ def _():
 def _():
     from openpyxl import Workbook
     p = os.path.join(ordner("c03"), "kunden.xlsx")
-    wb = Workbook(); ws = wb.active
+    wb = Workbook()
+    ws = wb.active
     ws.append(["Kundennummer", "Name", "E-Mail", "Anrede", "Versand"])
     ws.append([5, '=HYPERLINK("http://evil")', "=A1&\"@x.de\"", "", "ja"])
     wb.save(p)
@@ -315,7 +337,8 @@ class Schein(socketserver.ThreadingTCPServer):
 class SH(socketserver.StreamRequestHandler):
     def handle(self):
         srv = self.server
-        w = lambda t: self.wfile.write((t + "\r\n").encode())
+        def w(t):
+            return self.wfile.write((t + "\r\n").encode())
         w("220 schein")
         rcpt, n_data = [], 0
         while True:
@@ -332,7 +355,7 @@ class SH(socketserver.StreamRequestHandler):
                 if srv.modus == "pw_exakt":     # nur genau dieses Passwort (AUTH PLAIN) gilt
                     try:
                         pw = base64.b64decode(c.split()[2]).decode("utf-8").split("\0")[2]
-                    except Exception:
+                    except (IndexError, ValueError):
                         pw = None
                     w("235 ok" if pw == srv.erwartet else "535 nein")
                     continue
@@ -415,14 +438,17 @@ def bereit(k):
 
 @fall("E01 normaler Versand: beide raus, E-Rechnung eingebettet, Archiv, Kopie an Absender")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _ = kern_aufbauen("e01", port=s.server_address[1])
     ids = bereit(k)
     assert len(ids) == 2, [(r["datei"], r["fehler"]) for r in k.rechnungen]
-    k.senden_starten(ids, [], "pw", False); warte(k)
+    k.senden_starten(ids, [], "pw", False)
+    warte(k)
     assert [x["status"] for x in k.lauf["ergebnisse"]] == ["gesendet", "gesendet"], k.lauf
     assert len(s.mails) == 2 and all("absender@test.example" in r for r, _ in s.mails), "Kopie fehlt"
-    import email, email.policy
+    import email
+    import email.policy
     for _, roh in s.mails:
         m = email.message_from_bytes(roh, policy=email.policy.default)
         pdf = next(m.iter_attachments()).get_content()
@@ -433,15 +459,18 @@ def _():
 
 @fall("E02 zweiter Lauf: nichts geht doppelt raus (auch bei manipulierter Auswahl)")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, _, _ = kern_aufbauen("e02", port=s.server_address[1])
     ids = bereit(k)
-    k.senden_starten(ids, [], "pw", False); warte(k)
+    k.senden_starten(ids, [], "pw", False)
+    warte(k)
     assert all(r["status"] == "gesendet" for r in k.rechnungen)
     vorher = len(s.mails)
     # Angreifer/alter Browser-Tab schickt die alten IDs noch einmal
     try:
-        k.senden_starten(ids, [], "pw", False); warte(k)
+        k.senden_starten(ids, [], "pw", False)
+        warte(k)
     except dienst.Fehler:
         pass
     assert len(s.mails) == vorher, "doppelt gesendet!"
@@ -450,9 +479,12 @@ def _():
 
 @fall("E03 Empfänger abgelehnt -> fehlgeschlagen, später erneut sendbar")
 def _():
-    s = Schein(); s.modus = "rcpt_fail"; threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    s.modus = "rcpt_fail"
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, _, _ = kern_aufbauen("e03", port=s.server_address[1], rechnungen=["90001"])
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
     assert k.lauf["ergebnisse"][0]["status"] == "fehlgeschlagen", k.lauf
     assert bereit(k), "nach Fehlschlag muss die Rechnung wieder bereit sein"
     s.shutdown()
@@ -460,9 +492,12 @@ def _():
 
 @fall("E04 Verbindung reißt beim Senden ab -> 'unklar', wird NICHT automatisch erneut gesendet")
 def _():
-    s = Schein(); s.modus = "abbruch_bei_2"; threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    s.modus = "abbruch_bei_2"
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, _, _ = kern_aufbauen("e04", port=s.server_address[1])
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
     st = [x["status"] for x in k.lauf["ergebnisse"]]
     assert st[0] == "gesendet" and "unklar" in st, st
     assert not bereit(k), "unklare Rechnung darf nicht wieder bereit sein"
@@ -471,9 +506,12 @@ def _():
 
 @fall("E05 falsches Passwort -> klare Meldung, nichts im Protokoll")
 def _():
-    s = Schein(); s.modus = "auth_fail"; threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    s.modus = "auth_fail"
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _ = kern_aufbauen("e05", port=s.server_address[1])
-    k.senden_starten(bereit(k), [], "falsch", False); warte(k)
+    k.senden_starten(bereit(k), [], "falsch", False)
+    warte(k)
     assert "abgelehnt" in k.lauf["fehler"], k.lauf["fehler"]
     zeilen, _ = k.protokoll.lies()
     assert not zeilen and not s.mails
@@ -482,35 +520,42 @@ def _():
 
 @fall("E06 Datei nach dem Einlesen geändert -> ausgelassen")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, _, pdfs = kern_aufbauen("e06", port=s.server_address[1], rechnungen=["90001"])
     ids = bereit(k)
     p = os.path.join(pdfs, os.listdir(pdfs)[0])
     with open(p, "ab") as f:
         f.write(b"\n% geaendert")
-    k.senden_starten(ids, [], "pw", False); warte(k)
+    k.senden_starten(ids, [], "pw", False)
+    warte(k)
     assert k.lauf["ergebnisse"][0]["status"] == "ausgelassen" and not s.mails, k.lauf
     s.shutdown()
 
 
 @fall("E07 Kunde (E-Mail) nach dem Einlesen geändert -> ausgelassen, geht nicht an alte Adresse")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _ = kern_aufbauen("e07", port=s.server_address[1], rechnungen=["90001"])
     ids = bereit(k)
     K.schreibe_zeilen(os.path.join(daten, "kunden.xlsx"), [K.pruefe_eingabe("90001", "K", "neu@test.example", "", True)[0]])
-    k.senden_starten(ids, [], "pw", False); warte(k)
+    k.senden_starten(ids, [], "pw", False)
+    warte(k)
     assert k.lauf["ergebnisse"][0]["status"] == "ausgelassen" and not s.mails, k.lauf
     s.shutdown()
 
 
 @fall("E08 Abbrechen hält den Versand an")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _ = kern_aufbauen("e08", port=s.server_address[1], rechnungen=["90001", "90002", "90001", "90002"])
     k.einst["pause"] = 1.0
     k.senden_starten(bereit(k), [], "pw", False)
-    time.sleep(0.5); k.abbruch.set(); warte(k)
+    time.sleep(0.5)
+    k.abbruch.set()
+    warte(k)
     assert "Abgebrochen" in k.lauf["fehler"] and len(s.mails) < 4, (k.lauf["fehler"], len(s.mails))
     s.shutdown()
 
@@ -518,9 +563,11 @@ def _():
 @fall("E08b schonender Versand: Päckchen mit Pause, je Päckchen neue Anmeldung, nichts doppelt; Abbrechen weckt die Pause")
 def _():
     import re
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, _, _ = kern_aufbauen("e08b", port=s.server_address[1], rechnungen=["90001", "90002"] * 45)
-    ids = bereit(k); assert len(ids) == 90, len(ids)
+    ids = bereit(k)
+    assert len(ids) == 90, len(ids)
     k.einst.update(paket=10, paket_pause=0.005)          # 0,3 s statt Minuten
     k.senden_starten(ids, [], "pw", False)
     gesehen = False
@@ -532,7 +579,8 @@ def _():
     assert len(s.mails) == 90 and len(betreffs) == 90 and len(s.anmeldungen) == 9, (len(s.mails), len(betreffs), len(s.anmeldungen))
     s.shutdown()
     # Abbrechen mitten in der Pause, danach geht nur der Rest raus
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, _, _ = kern_aufbauen("e08c", port=s.server_address[1], rechnungen=["90001", "90002"] * 2)
     k.einst.update(paket=2, paket_pause=10)
     k.senden_starten(bereit(k), [], "pw", False)
@@ -540,10 +588,12 @@ def _():
         if k.lauf["pause_bis"]:
             break
         time.sleep(0.1)
-    k.abbruch.set(); warte(k)
+    k.abbruch.set()
+    warte(k)
     assert "Abgebrochen" in k.lauf["fehler"] and len(s.mails) == 2, (k.lauf["fehler"], len(s.mails))
     k.einst["paket"] = 0
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
     assert len(s.mails) == 4, len(s.mails)
     s.shutdown()
 
@@ -594,11 +644,14 @@ def _():
 
 @fall("E11 Testmail geht nur an die eigene Adresse, nie an den Kunden, kein Protokoll")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, _, _ = kern_aufbauen("e11", port=s.server_address[1], rechnungen=["90001"])
-    k.senden_starten(bereit(k)[:1], [], "pw", True); warte(k)
+    k.senden_starten(bereit(k)[:1], [], "pw", True)
+    warte(k)
     assert len(s.mails) == 1 and s.mails[0][0] == ["absender@test.example"], s.mails[0][0]
-    import email, email.policy
+    import email
+    import email.policy
     betreff = str(email.message_from_bytes(s.mails[0][1], policy=email.policy.default)["Subject"])
     assert betreff.startswith("[TEST] "), betreff
     assert not k.protokoll.lies()[0]
@@ -725,10 +778,12 @@ def _():
     t = Z.Tresor(os.path.join(ordner("g01"), "zugang.dat"))
     t.schreibe("passwort", "a@b.de", "Pässwört€123")
     assert t.lies()["geheim"] == "Pässwört€123" and t.info() == {"art": "passwort", "konto": "a@b.de"}
-    roh = bytearray(open(t.pfad, "rb").read()); roh[-5] ^= 0xFF
+    roh = bytearray(open(t.pfad, "rb").read())
+    roh[-5] ^= 0xFF
     open(t.pfad, "wb").write(bytes(roh))
     assert t.lies() is None
-    t.loeschen(); assert t.lies() is None
+    t.loeschen()
+    assert t.lies() is None
 
 
 @fall("G02 OAuth ohne Hersteller-Konfiguration: Knopf aus, klare Meldung")
@@ -751,7 +806,8 @@ def _():
     a = Z.Anmeldung("google", {"google": {"client_id": "test-id"}}, geoeffnet.append)
     a._ende = time.time() + 5
     a.starten()
-    import urllib.parse, urllib.request
+    import urllib.parse
+    import urllib.request
     url = geoeffnet[0]
     q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
     assert q["code_challenge_method"] == ["S256"] and q["redirect_uri"][0].startswith("http://127.0.0.1:"), q
@@ -766,9 +822,11 @@ def _():
 
 @fall("G04 XOAUTH2 beim Schein-Server: Anmeldung mit Token statt Passwort")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     snd = V.Sender("127.0.0.1", s.server_address[1], "keine", "a@b.de", None, oauth_token="TOKEN123")
-    snd.verbinden(); snd.schliessen()
+    snd.verbinden()
+    snd.schliessen()
     roh = base64.b64decode(s.anmeldungen[-1].split()[-1]).decode()
     assert s.anmeldungen[-1].upper().startswith("AUTH XOAUTH2") and "Bearer TOKEN123" in roh, s.anmeldungen
     s.shutdown()
@@ -776,10 +834,12 @@ def _():
 
 @fall("G05 Passwörter mit Umlauten/unsichtbaren Zeichen stürzen nicht ab")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     for pw in ("Pässwört€", " \u200babc\u00a0 ", "a" * 199):
         snd = V.Sender("127.0.0.1", s.server_address[1], "keine", "a@b.de", pw)
-        snd.verbinden(); snd.schliessen()
+        snd.verbinden()
+        snd.schliessen()
     s.shutdown()
 
 
@@ -800,7 +860,8 @@ def _():
 
 @fall("G07 Passwort wird nie gespeichert: kein Weg zum Merken, auch nach dem Versand liegt nichts auf der Platte")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _ = kern_aufbauen("g07", port=s.server_address[1])
     assert not hasattr(k, "passwort_merken"), "Merken-Funktion ist noch da"
     try:
@@ -808,7 +869,8 @@ def _():
         raise AssertionError("Versand ohne Passwort gestartet")
     except dienst.Fehler as e:
         assert "Passwort" in str(e), e
-    k.senden_starten(bereit(k), [], "GEHEIM-richtig-77", False); warte(k)
+    k.senden_starten(bereit(k), [], "GEHEIM-richtig-77", False)
+    warte(k)
     assert [x["status"] for x in k.lauf["ergebnisse"]] == ["gesendet", "gesendet"], k.lauf
     assert k.tresor.lies() is None and not os.path.exists(k.tresor.pfad), "nach dem Versand liegt eine Anmeldung auf der Platte"
     for wurzel, _, dateien in os.walk(daten):                  # das Passwort steht in keiner Datei des Datenordners
@@ -828,7 +890,8 @@ def _():
 @fall("G08 Passwort aus einer älteren Version: wird beim Start gelöscht und nie benutzt")
 def _():
     nur_windows()
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, pdfs = kern_aufbauen("g08", port=s.server_address[1])
     # So hat es eine ältere Version abgelegt: passend zu Adresse, Server, Port und Benutzer
     k.tresor.schreibe("passwort", k.einst["adresse"], "alt-gemerkt", dienst.zugangs_bindung("passwort", k.einst))
@@ -857,7 +920,8 @@ def _():
 
 @fall("H01'Problem melden': geht nur an den Support, ohne Passwort/Kundendaten, mit Bremse")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _ = kern_aufbauen("h01", port=s.server_address[1])
     with open(os.path.join(daten, "fehlerprotokoll.txt"), "w", encoding="utf-8") as f:
         f.write("Traceback in %s\\x.py\n" % daten)
@@ -909,7 +973,9 @@ def _():
     for i in range(498):
         kassen_rechnung(os.path.join(pdfs, "%06d_%06d_x.pdf" % (i + 1000, 90001)), "%06d" % (i + 1000), "25.11.2026",
                         "01.11.2026", "24.11.2026", "90001", ADR, zufalls_posten(rnd, rnd.randint(1, 22)))
-    t0 = time.time(); k.einlesen(); dauer = time.time() - t0
+    t0 = time.time()
+    k.einlesen()
+    dauer = time.time() - t0
     assert len(k.rechnungen) == 500 and dauer < 120, (len(k.rechnungen), dauer)
     assert sum(1 for r in k.rechnungen if r["status"] == "bereit") == 500, [r["fehler"] for r in k.rechnungen if r["status"] != "bereit"][:3]
     print("      (500 Rechnungen eingelesen und E-Rechnungen geprüft in %.0f s)" % dauer)
@@ -942,20 +1008,25 @@ def exklusiv_schliessen(h):
 def _():
     k, _, pdfs = kern_aufbauen("i01", rechnungen=["90001"])
     oben = os.path.dirname(pdfs)
-    k.ordner = oben; k.einlesen()
+    k.ordner = oben
+    k.einlesen()
     assert "Unterordner" in k.ordner_hinweis and "pdfs" in k.ordner_hinweis, k.ordner_hinweis
     for i in range(8):
         einfach_pdf(os.path.join(pdfs, "urlaub%d.pdf" % i), ["Urlaubsfoto-Liste", "Seite %d" % i])
-    k.ordner = pdfs; k.einlesen()
+    k.ordner = pdfs
+    k.einlesen()
     assert "richtige Ordner" in k.ordner_hinweis, k.ordner_hinweis
 
 
 @fall("I02 Versandprotokoll gelöscht, Archiv voll -> Versand gesperrt (kein Doppelversand)")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _ = kern_aufbauen("i02", port=s.server_address[1], rechnungen=["90001"])
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
-    os.remove(os.path.join(daten, "versandprotokoll.csv")); k.einlesen()
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
+    os.remove(os.path.join(daten, "versandprotokoll.csv"))
+    k.einlesen()
     ids = [r["id"] for r in k.rechnungen]
     assert [r["status"] for r in k.rechnungen] == ["unklar"], "die Archivkopie verrät: ging schon raus"
     try:
@@ -984,9 +1055,11 @@ def _():
 
 @fall("I04 Rechnung umbenannt, kopiert oder neu gespeichert -> trotzdem kein zweiter Versand")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, _, pdfs = kern_aufbauen("i04", port=s.server_address[1], rechnungen=["90001"])
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
     alt = os.path.join(pdfs, os.listdir(pdfs)[0])
     neu = os.path.join(pdfs, "000100_090001_Kopie (1).pdf")
     os.rename(alt, neu)                       # umbenannt
@@ -1002,11 +1075,13 @@ def _():
 
 @fall("I05 USB-Stick während des Versands abgezogen -> Rest ausgelassen, nichts doppelt, klare Meldung")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, _, pdfs = kern_aufbauen("i05", port=s.server_address[1], rechnungen=["90001", "90002"])
     ids = bereit(k)
     os.remove(os.path.join(pdfs, sorted(os.listdir(pdfs))[1]))   # zweite Datei "weg"
-    k.senden_starten(ids, [], "pw", False); warte(k)
+    k.senden_starten(ids, [], "pw", False)
+    warte(k)
     st = [(x["status"], x["meldung"]) for x in k.lauf["ergebnisse"]]
     assert st[0][0] == "gesendet" and st[1][0] == "ausgelassen" and "nicht mehr lesbar" in st[1][1], st
     s.shutdown()
@@ -1049,7 +1124,8 @@ def _():
     for z in list(k.kunden_liste):
         k.kunde_loeschen(z["zeile"], z["nr"]) if False else None
     while k.kunden_liste:
-        z = k.kunden_liste[0]; k.kunde_loeschen(z["zeile"], z["nr"])
+        z = k.kunden_liste[0]
+        k.kunde_loeschen(z["zeile"], z["nr"])
     v = os.path.join(daten, "versionen")
     assert len(os.listdir(v)) >= 2, os.listdir(v)
     alt = sorted(os.listdir(v))[0]
@@ -1058,7 +1134,8 @@ def _():
 
 @fall("I10 Doppelklick auf Senden -> zweiter Start wird abgewiesen, nichts doppelt")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, _, _ = kern_aufbauen("i10", port=s.server_address[1])
     ids = bereit(k)
     k.einst["pause"] = 0.5
@@ -1091,7 +1168,8 @@ def _():
 @fall("I12 Versandprotokoll in Excel offen -> Versand startet gar nicht erst")
 def _():
     nur_windows()
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _ = kern_aufbauen("i12", port=s.server_address[1])
     k.protokoll.pruefe_schreibbar()
     h = exklusiv_oeffnen(os.path.join(daten, "versandprotokoll.csv"))
@@ -1112,15 +1190,19 @@ def _():
 
 @fall("J01 Anbieter bremst (4xx, z. B. web.de) -> Versand hält an, Rest später sendbar, nichts doppelt")
 def _():
-    s = Schein(); s.modus = "bremse_ab_2"; threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    s.modus = "bremse_ab_2"
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, _, _ = kern_aufbauen("j01", port=s.server_address[1], rechnungen=["90001", "90002", "90001"])
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
     st = [x["status"] for x in k.lauf["ergebnisse"]]
     assert st == ["gesendet", "fehlgeschlagen"], st                 # dritte gar nicht erst versucht
     assert "in etwa einer Stunde" in k.lauf["fehler"], k.lauf["fehler"]
     assert len(bereit(k)) == 2, "die nicht gesendeten müssen wieder bereit sein"
     s.modus = "ok"
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
     assert len(s.mails) == 3 and [x["status"] for x in k.lauf["ergebnisse"]] == ["gesendet", "gesendet"]
     s.shutdown()
 
@@ -1130,9 +1212,12 @@ def _():
     kd = ["90001", "90002", "90001", "90002", "90001"]
     # a) Der Anbieter zieht die Grenze früher als erwartet: die abgelehnte Mail wird einmal über eine
     #    frische Verbindung wiederholt – kein Abbruch, nichts doppelt.
-    s = Schein(); s.je_sitzung = 2; threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    s.je_sitzung = 2
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, _, _ = kern_aufbauen("j01b", port=s.server_address[1], rechnungen=kd)
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
     assert [x["status"] for x in k.lauf["ergebnisse"]] == ["gesendet"] * 5, k.lauf
     assert not k.lauf["fehler"], k.lauf["fehler"]
     assert len(s.mails) == 5 and s.grenze_gemeldet == 2 and len(s.anmeldungen) == 3, (len(s.mails), s.grenze_gemeldet, s.anmeldungen)
@@ -1145,9 +1230,12 @@ def _():
     alt = V.MAX_JE_VERBINDUNG
     V.MAX_JE_VERBINDUNG = 2
     try:
-        s = Schein(); s.je_sitzung = 2; threading.Thread(target=s.serve_forever, daemon=True).start()
+        s = Schein()
+        s.je_sitzung = 2
+        threading.Thread(target=s.serve_forever, daemon=True).start()
         k, _, _ = kern_aufbauen("j01c", port=s.server_address[1], rechnungen=kd)
-        k.senden_starten(bereit(k), [], "pw", False); warte(k)
+        k.senden_starten(bereit(k), [], "pw", False)
+        warte(k)
         assert [x["status"] for x in k.lauf["ergebnisse"]] == ["gesendet"] * 5, k.lauf
         assert len(s.mails) == 5 and s.grenze_gemeldet == 0 and len(s.anmeldungen) == 3, (s.grenze_gemeldet, s.anmeldungen)
         s.shutdown()
@@ -1157,7 +1245,8 @@ def _():
 
 @fall("N27 Kunde bekommt Papier (Versand aus): Kennzeichen „wird ausgedruckt“, bleibt gegen Senden gesperrt")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, _, _ = kern_aufbauen("n27", port=s.server_address[1], rechnungen=["90001", "90002", "90003"])
     K.schreibe_zeilen(k.kunden_pfad, [K.pruefe_eingabe("90001", "Testfirma GmbH", "k1@test.example", "", True)[0],
                                       K.pruefe_eingabe("90002", "Testfirma GmbH", "k2@test.example", "", False)[0]])
@@ -1171,7 +1260,8 @@ def _():
         raise AssertionError("Rechnung eines Papier-Kunden ließ sich senden")
     except dienst.Fehler as e:
         assert e.status == 400, e.text
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
     assert len(s.mails) == 1 and "k2@test.example" not in repr(s.mails[0][0]), s.mails[0][0]
     assert "klaeren=1" in k.technik_text() and "ausdrucken=1" in k.technik_text(), k.technik_text()
     s.shutdown()
@@ -1179,13 +1269,16 @@ def _():
 
 @fall("N28 Gesendete PDF aus dem Archiv: genau die Datei mit E-Rechnung, nie die Rechnung eines anderen")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, pdfs = kern_aufbauen("n28", port=s.server_address[1])
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
     v = k.stand()["verlauf"]
     assert len(v) == 2 and all(x["status"] == "gesendet" and re_voll(x["id"]) for x in v), v
     je = {x["kundennummer"]: x for x in v}
-    import email, email.policy
+    import email
+    import email.policy
     gesendet = {}
     for empf, roh in s.mails:
         m = email.message_from_bytes(roh, policy=email.policy.default)
@@ -1270,7 +1363,8 @@ def _():
     assert s["ordner"] == "" and s["rechnungen"] == [] and [p["name"] for p in s["projekte"]] == ["Dezember 2026"], s["projekte"]
     assert len([n for n in os.listdir(pdfs) if n.endswith(".pdf")]) == 2, "PDFs wurden gelöscht!"
     # Ordner verschwunden (Stick gezogen): klare Meldung, altes Projekt bleibt aktiv
-    k2.projekt_waehlen(neu); shutil.rmtree(neu)
+    k2.projekt_waehlen(neu)
+    shutil.rmtree(neu)
     k3 = dienst.Kern(daten, os.path.join(daten, "einstellungen.ini"), os.path.join(daten, "kunden.xlsx"))
     assert k3.ordner == "" and [p["name"] for p in k3.stand()["projekte"]] == ["Dezember 2026"]
     try:
@@ -1358,7 +1452,10 @@ def gmail_schein(antworten):
             eingang.append((self.headers.get("Authorization"), json.loads(self.rfile.read(n))))
             code = antworten.pop(0) if antworten else 200
             roh = json.dumps({"id": "x"} if code == 200 else {"error": {"message": "Testfehler %d" % code}}).encode()
-            self.send_response(code); self.send_header("Content-Length", str(len(roh))); self.end_headers(); self.wfile.write(roh)
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(roh)))
+            self.end_headers()
+            self.wfile.write(roh)
     srv = hs.HTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, eingang
@@ -1373,10 +1470,13 @@ def _():
     auth, body = eingang[0]
     roh = base64.urlsafe_b64decode(body["raw"]).decode("utf-8", "replace")
     assert auth == "Bearer TOKEN" and "Bcc: ich@gmail.com" in roh and "To: kunde@test.example" in roh, roh[:300]
-    st, m = g.senden(msg, "ich@gmail.com", ["kunde@test.example"]); assert st == "fehlgeschlagen" and g.gebremst, m
+    st, m = g.senden(msg, "ich@gmail.com", ["kunde@test.example"])
+    assert st == "fehlgeschlagen" and g.gebremst, m
     g.gebremst = False
-    st, m = g.senden(msg, "ich@gmail.com", ["kunde@test.example"]); assert st == "fehlgeschlagen" and "neu anmelden" in m and g.gebremst, m
-    st, m = g.senden(msg, "ich@gmail.com", ["kunde@test.example"]); assert st == "unklar", m
+    st, m = g.senden(msg, "ich@gmail.com", ["kunde@test.example"])
+    assert st == "fehlgeschlagen" and "neu anmelden" in m and g.gebremst, m
+    st, m = g.senden(msg, "ich@gmail.com", ["kunde@test.example"])
+    assert st == "unklar", m
     srv.shutdown()
 
 
@@ -1418,7 +1518,8 @@ def _():
     assert anfrage(port, "GET", "/", dict(h, Cookie="rv=falsch"))[0] == 403
     c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     c.request("GET", "/?zugang=" + token, headers=h)
-    r = c.getresponse(); r.read()
+    r = c.getresponse()
+    r.read()
     keks = r.getheader("Set-Cookie") or ""
     assert r.status == 303 and r.getheader("Location") == "/" and "HttpOnly" in keks and "SameSite=Strict" in keks, (r.status, keks)
     st, roh = anfrage(port, "GET", "/", dict(h, Cookie=keks.split(";")[0]))
@@ -1432,7 +1533,9 @@ def _():
     class Falle(hs.BaseHTTPRequestHandler):
         def log_message(self, *a): pass
         def do_POST(self):
-            self.send_response(403); self.send_header("Content-Length", "0"); self.end_headers()
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
     falle = hs.HTTPServer(("127.0.0.1", 0), Falle)
     threading.Thread(target=falle.serve_forever, daemon=True).start()
     daten = ordner("k02")
@@ -1448,7 +1551,8 @@ def _():
 
 @fall("K03 Mailserver ohne Verschlüsselung (Downgrade-Angriff) -> Abbruch, Passwort geht nie im Klartext raus")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     snd = V.Sender("127.0.0.1", s.server_address[1], "starttls", "a@b.de", "GEHEIM")
     try:
         snd.verbinden()
@@ -1489,18 +1593,21 @@ def _():
     assert all(s == "bereit" for s, _f in status_von(k).values()), status_von(k)
     zeilen = [K.pruefe_eingabe("90001", "Maier Bau GmbH", "k1@test.example", "", True)[0],   # anderer Kunde, nur "GmbH" gleich
               K.pruefe_eingabe("90002", "", "k2@test.example", "", True)[0]]                 # Name fehlt
-    K.schreibe_zeilen(k.kunden_pfad, zeilen); k.einlesen()
+    K.schreibe_zeilen(k.kunden_pfad, zeilen)
+    k.einlesen()
     s = status_von(k)
     assert s["90001"][0] == "klaeren" and any("passt nicht zur Rechnung" in f for f in s["90001"][1]), s
     assert s["90002"][0] == "klaeren" and any("fehlt der Name" in f for f in s["90002"][1]), s
     # Schreibweise egal: Groß/klein, Umlaute, Rechtsform weggelassen
     zeilen = [K.pruefe_eingabe("90001", "TESTFIRMA", "k1@test.example", "", True)[0],
               K.pruefe_eingabe("90002", "testfirma gmbh & co. kg", "k2@test.example", "", True)[0]]
-    K.schreibe_zeilen(k.kunden_pfad, zeilen); k.einlesen()
+    K.schreibe_zeilen(k.kunden_pfad, zeilen)
+    k.einlesen()
     assert all(x == "bereit" for x, _f in status_von(k).values()), status_von(k)
     assert dienst.name_worte("Müller GmbH & Co. KG") == ["mueller"]
     k2, _d, _p = kern_aufbauen("n01b")
-    K.schreibe_zeilen(k2.kunden_pfad, [K.pruefe_eingabe("90001", "Huber", "k1@test.example", "", True)[0]]); k2.einlesen()
+    K.schreibe_zeilen(k2.kunden_pfad, [K.pruefe_eingabe("90001", "Huber", "k1@test.example", "", True)[0]])
+    k2.einlesen()
     gesperrt = [r["id"] for r in k2.rechnungen if r["kundennummer"] == "90001"]
     try:
         k2.senden_starten(gesperrt, [], "pw", False)
@@ -1513,7 +1620,8 @@ def _():
 def _():
     from openpyxl import load_workbook
     k, daten, _ = kern_aufbauen("n02")
-    buch = load_workbook(k.kunden_pfad); blatt = buch.worksheets[0]
+    buch = load_workbook(k.kunden_pfad)
+    blatt = buch.worksheets[0]
     sp = {str(c.value).strip().lower(): c.column for c in blatt[1] if c.value}
     vsp = next(v for n, v in sp.items() if n.startswith("versand"))
     blatt.cell(row=2, column=vsp, value="Papier")      # Kunde 90001 will keine Mail
@@ -1586,7 +1694,8 @@ def _():
 
 @fall("N06 Vorschau zeigt genau die Mail (Empfänger, Betreff, Text, Anhang, E-Rechnung) und sendet nichts")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _ = kern_aufbauen("n06", port=s.server_address[1])
     r = [x for x in k.rechnungen if x["kundennummer"] == "90001"][0]
     v = k.vorschau(r["id"])
@@ -1624,7 +1733,10 @@ def _():
         def log_message(self, *a): pass
         def do_POST(self):
             roh = b'{"ok": true}'
-            self.send_response(200); self.send_header("Content-Length", str(len(roh))); self.end_headers(); self.wfile.write(roh)
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(roh)))
+            self.end_headers()
+            self.wfile.write(roh)
     falle = hs.HTTPServer(("127.0.0.1", 0), Falle)
     threading.Thread(target=falle.serve_forever, daemon=True).start()
     daten = ordner("n07")
@@ -1642,7 +1754,8 @@ def _():
 
 @fall("N08 Endkontrolle: fertige PDF wird vor dem Senden neu gelesen; verfälschte E-Rechnung geht nicht raus")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _ = kern_aufbauen("n08", port=s.server_address[1])
     gut, boese = k.rechnungen[0]["id"], k.rechnungen[1]["id"]
     assert k.vorschau(gut)["endkontrolle"] == [] and k.vorschau(gut)["erechnung"]["geprueft"]
@@ -1651,7 +1764,8 @@ def _():
     k.intern[boese]["xml_neu"] = x.replace(b"<ram:DuePayableAmount>", b"<ram:DuePayableAmount>9")
     v = k.vorschau(boese)
     assert v["endkontrolle"] and not v["erechnung"]["geprueft"], v["endkontrolle"]
-    k.senden_starten([gut, boese], [], "pw", False); warte(k)
+    k.senden_starten([gut, boese], [], "pw", False)
+    warte(k)
     st = {x["datei"]: (x["status"], x["meldung"]) for x in k.lauf["ergebnisse"]}
     assert sorted(x[0] for x in st.values()) == ["ausgelassen", "gesendet"], st
     assert any("Endkontrolle" in m for _s, m in st.values()), st
@@ -1660,7 +1774,8 @@ def _():
 
 @fall("N09 einzelne Mail anpassen: eigener Betreff/Text nur für diese Rechnung, bleibt nach Neu-Einlesen, zurücksetzbar")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _ = kern_aufbauen("n09", port=s.server_address[1])
     a, b = k.rechnungen[0]["id"], k.rechnungen[1]["id"]
     for falsch in (("", "x"), ("Betreff\nBcc: boese@evil.example", "x"), ("ok", "{unbekannt}")):
@@ -1680,7 +1795,8 @@ def _():
     k.mail_anpassen(a, None, None)
     assert not k.vorschau(a)["angepasst"]
     k.mail_anpassen(a, "Sonderbetreff MARKE-B1", "Hallo,\nPERSOENLICHER-HINWEIS-123\nGruss")
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
     assert [x["status"] for x in k.lauf["ergebnisse"]] == ["gesendet", "gesendet"], k.lauf
     an_a = [m for r, m in s.mails if "k1@test.example" in r][0]
     an_b = [m for r, m in s.mails if "k2@test.example" in r][0]
@@ -1690,14 +1806,18 @@ def _():
 
 @fall("N10 Anbieter lehnt dauerhaft ab (5xx): nach 3 Ablehnungen hintereinander hält der Versand an")
 def _():
-    s = Schein(); s.modus = "data_5xx"; threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    s.modus = "data_5xx"
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _ = kern_aufbauen("n10", port=s.server_address[1], rechnungen=["90001", "90002", "90001", "90002", "90001"])
     assert len(bereit(k)) == 5, [(r["datei"], r["fehler"]) for r in k.rechnungen]
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
     assert [x["status"] for x in k.lauf["ergebnisse"]] == ["fehlgeschlagen"] * 3, k.lauf["ergebnisse"]
     assert "angehalten" in k.lauf["fehler"] and "nicht doppelt" in k.lauf["fehler"], k.lauf["fehler"]
     s.modus = "ok"     # später: der Rest geht normal raus
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
     assert [x["status"] for x in k.lauf["ergebnisse"]] == ["gesendet"] * 5, k.lauf["ergebnisse"]
 
 
@@ -1705,12 +1825,14 @@ def _():
 def _():
     from openpyxl import load_workbook
     k, daten, _ = kern_aufbauen("n11")
-    buch = load_workbook(k.kunden_pfad); blatt = buch.worksheets[0]
+    buch = load_workbook(k.kunden_pfad)
+    blatt = buch.worksheets[0]
     sp = blatt.max_column + 1
     blatt.cell(row=1, column=sp, value="Notiz")
     blatt.cell(row=2, column=sp, value="zahlt immer pünktlich")
     blatt.cell(row=3, column=sp, value="Ansprechpartner Frau Kurz")
-    buch.save(k.kunden_pfad); k.einlesen()
+    buch.save(k.kunden_pfad)
+    k.einlesen()
     liste = {z["nr"]: z for z in k.kunden_liste}
     k.kunde_speichern(liste["90001"]["zeile"], "90001", {"nr": "90001", "name": "Testfirma GmbH", "mail": "neu@test.example", "anrede": "", "versand": True})
     k.kunde_speichern(None, "", {"nr": "90003", "name": "Dritte GmbH", "mail": "d@test.example", "anrede": "", "versand": True})
@@ -1732,15 +1854,19 @@ def _():
 
 @fall("N12 Passwort mit Leerzeichen am Rand: erst genau so, dann ohne; Umlaute im Text als quoted-printable")
 def _():
-    s = Schein(); s.modus = "pw_exakt"; s.erwartet = "geheim"
+    s = Schein()
+    s.modus = "pw_exakt"
+    s.erwartet = "geheim"
     threading.Thread(target=s.serve_forever, daemon=True).start()
     port = s.server_address[1]
-    v = V.Sender("127.0.0.1", port, "keine", "a@test.example", "geheim ​")   # kopiert mit Leerzeichen + unsichtbarem Zeichen
-    v.verbinden(); assert v.verbunden() and len(s.anmeldungen) == 2, s.anmeldungen
+    v = V.Sender("127.0.0.1", port, "keine", "a@test.example", "geheim \u200b")   # kopiert mit Leerzeichen + unsichtbarem Zeichen
+    v.verbinden()
+    assert v.verbunden() and len(s.anmeldungen) == 2, s.anmeldungen
     v.schliessen()
     s.erwartet, s.anmeldungen = " geheim", []                                          # Leerzeichen gehört zum Passwort
     v = V.Sender("127.0.0.1", port, "keine", "a@test.example", " geheim")
-    v.verbinden(); assert v.verbunden() and len(s.anmeldungen) == 1, s.anmeldungen
+    v.verbinden()
+    assert v.verbunden() and len(s.anmeldungen) == 1, s.anmeldungen
     v.schliessen()
     s.erwartet = "anders"
     try:
@@ -1838,7 +1964,8 @@ def _():
     assert not f3 and prof == "EN 16931", f3
     # im Programm: Einstellung prüfen und wirken lassen
     k, daten, pdfs = kern_aufbauen("n16k", kunden=[("3", "k3@test.example")], rechnungen=[])
-    shutil.copy(p, os.path.join(pdfs, os.path.basename(p))); k.einlesen()
+    shutil.copy(p, os.path.join(pdfs, os.path.basename(p)))
+    k.einlesen()
     assert [r["status"] for r in k.rechnungen] == ["klaeren"], [(r["status"], r["fehler"]) for r in k.rechnungen]
     try:
         k.erechnung_speichern(True, False, UST_ID, "Zeile1\nZeile2")
@@ -1883,7 +2010,8 @@ def _():
         raise AssertionError("„nicht steuerbar“ ohne Handelsregister angenommen")
     except dienst.Fehler:
         pass
-    shutil.copy(p, os.path.join(pdfs, os.path.basename(p))); k.einlesen()
+    shutil.copy(p, os.path.join(pdfs, os.path.basename(p)))
+    k.einlesen()
     k.erechnung_speichern(True, False, UST_ID, grund, "O", "HRB 1234, Amtsgericht Musterstadt")
     r = k.rechnungen[0]
     assert r["status"] == "bereit", (r["status"], r["fehler"])
@@ -1893,7 +2021,8 @@ def _():
 
 @fall("N18 Ausnahme „nur diese Rechnung ohne E-Rechnung“: nur nach Bestätigung, fehlerhafte Kassen-XML entfernt, Protokoll vermerkt")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, pdfs = kern_aufbauen("n18", port=s.server_address[1], kunden=[("3", "k3@test.example"), ("90001", "k1@test.example")],
                                    rechnungen=["90001"])
     p = os.path.join(pdfs, "000740_000003_l.pdf")
@@ -1917,7 +2046,8 @@ def _():
     assert lotto["status"] == "bereit" and lotto["ohne_erechnung"], (lotto["status"], lotto["fehler"])
     v = k.vorschau(lotto["id"])
     assert v["ohne_erechnung"] and v["endkontrolle"] == [] and v["erechnung"]["daten"] is None, v
-    k.senden_starten([lotto["id"]], [], "pw", False); warte(k)
+    k.senden_starten([lotto["id"]], [], "pw", False)
+    warte(k)
     assert k.lauf["ergebnisse"][0]["status"] == "gesendet", k.lauf
     assert k.lauf["ergebnisse"][0]["mit_erechnung"] is False, "Erfolgsmeldung würde „mit E-Rechnung“ behaupten"
     roh = [m for r, m in s.mails if "k3@test.example" in r][0]
@@ -1932,7 +2062,8 @@ def _():
 @fall("N19 Schieber je Kunde „E-Rechnung erzeugen“ aus: normale PDF, Kassen-XML entfernt, Spalte in kunden.xlsx, Protokoll")
 def _():
     from openpyxl import load_workbook
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, pdfs = kern_aufbauen("n19", port=s.server_address[1])
     alt = K.lies_kunden(k.kunden_pfad)[0]
     assert all(x["erechnung"] for x in alt.values()), alt          # ohne Spalte: ja
@@ -1965,9 +2096,10 @@ def _():
     assert [r for r in k.rechnungen if r["kundennummer"] == "90001"][0]["ohne_erechnung"] is False
     v = k.vorschau(kd2[1]["id"])
     assert v["ohne_grund"] == "kunde" and v["endkontrolle"] == [] and v["erechnung"]["daten"] is None, v["endkontrolle"]
-    k.senden_starten([r["id"] for r in kd2], [], "pw", False); warte(k)
+    k.senden_starten([r["id"] for r in kd2], [], "pw", False)
+    warte(k)
     assert [x["status"] for x in k.lauf["ergebnisse"]] == ["gesendet", "gesendet"], k.lauf
-    for r, roh in s.mails:
+    for _r, roh in s.mails:
         assert b"factur-x.xml" not in roh, "E-Rechnung trotz ausgeschaltetem Kunden angehängt"
     zeilen, _f = k.protokoll.lies()
     assert sum("beim Kunden ausgeschaltet" in z["meldung"] for z in zeilen) == 2, [z["meldung"] for z in zeilen]
@@ -1975,7 +2107,8 @@ def _():
 
 @fall("N20 Zusätzliche Kopie (z. B. Buchhaltung/DATEV): als Blindkopie an jeder Rechnungsmail, nicht an der Testmail")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _ = kern_aufbauen("n20", port=s.server_address[1])
     e = k.einst
     for falsch in ("keine-adresse", "a@test.example; a@test.example", "a@x.example;b@x.example;c@x.example;d@x.example",
@@ -1993,10 +2126,12 @@ def _():
     r1 = [r for r in k.rechnungen if r["kundennummer"] == "90001"][0]
     v = k.vorschau(r1["id"])      # Kunde k1 ist selbst Empfänger -> steht nicht noch einmal in der Kopie
     assert v["an"] == ["k1@test.example"] and v["kopie"] == "absender@test.example, buchhaltung@datev.example", v["kopie"]
-    k.senden_starten(bereit(k)[:1], [], "pw", True); warte(k)                     # Testmail: nur an mich
+    k.senden_starten(bereit(k)[:1], [], "pw", True)
+    warte(k)                     # Testmail: nur an mich
     assert s.mails[-1][0] == ["absender@test.example"], s.mails[-1][0]
     n = len(s.mails)
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
     assert [x["status"] for x in k.lauf["ergebnisse"]] == ["gesendet", "gesendet"], k.lauf
     for rcpt, roh in s.mails[n:]:
         assert "buchhaltung@datev.example" in rcpt and "absender@test.example" in rcpt, rcpt
@@ -2058,7 +2193,8 @@ def _():
     kunden, _pr = K.lies_kunden(k.kunden_pfad)
     assert kunden["90001"]["mails"] == ["richtig@test.example"], kunden["90001"]
     # Kopfzeile in Excel umbenannt: Speichern eines Kunden darf die anderen Zeilen nicht verlieren
-    buch = load_workbook(k.kunden_pfad); blatt = buch.worksheets[0]
+    buch = load_workbook(k.kunden_pfad)
+    blatt = buch.worksheets[0]
     kopf = next(c for c in blatt[1] if c.value and str(c.value).strip().lower().startswith("kundennummer"))
     kopf.value = "Nummer vom Kunden"
     buch.save(k.kunden_pfad)
@@ -2100,7 +2236,7 @@ def _():
 
 @fall("N25 „ohne E-Rechnung“: die alte XML der Kasse ist wirklich aus der Datei entfernt, nicht nur ausgehängt")
 def _():
-    import io, pypdf
+    import pypdf
     from pypdf.generic import IndirectObject, StreamObject
     p = os.path.join(ordner("n25"), "000801_000001_r.pdf")
     kassen_rechnung(p, "000801", "25.11.2026", "01.11.2026", "24.11.2026", "1", ADR,
@@ -2115,7 +2251,7 @@ def _():
     for i in range(1, int(r.trailer["/Size"])):
         try:
             obj = r.get_object(IndirectObject(i, 0, r))
-        except Exception:
+        except Exception:  # noqa: BLE001, S112 (nicht lesbare Objekte enthalten keine Klartext-XML)
             continue
         if isinstance(obj, StreamObject):
             daten = obj.get_data()
@@ -2186,7 +2322,8 @@ def _():
     k, daten, o1, stick, o2 = sicherung_aufbauen("s02")
     k.sicherer.ort2_setzen(stick)
     os.rename(stick, stick + "-weg")
-    k.mailtext_speichern("B1 {rechnungsnummer}", "T {anrede}"); time.sleep(1.1)
+    k.mailtext_speichern("B1 {rechnungsnummer}", "T {anrede}")
+    time.sleep(1.1)
     assert k.sicherer.sichern() is False
     i = k.sicherer.info()
     assert "nicht erreichbar" in i[1]["fehler"] and i[1]["zeit"] and not i[0]["fehler"], i
@@ -2195,7 +2332,8 @@ def _():
     os.makedirs(os.path.join(stick, SI.ORDNERNAME))          # anderer Stick, gleicher Laufwerksbuchstabe
     open(os.path.join(stick, SI.ORDNERNAME, SI.MARKE), "w").write("f" * 16)
     assert k.sicherer.sichern() is False and os.listdir(os.path.join(stick, SI.ORDNERNAME)) == [SI.MARKE], "fremder Stick beschrieben"
-    shutil.rmtree(stick); os.rename(stick + "-weg", stick)
+    shutil.rmtree(stick)
+    os.rename(stick + "-weg", stick)
     assert k.sicherer.sichern() is True and len(staende(o2)) == 2 and not k.sicherer.info()[1]["fehler"]
 
 
@@ -2211,16 +2349,20 @@ def _():
         except SI.OrtFehler:
             continue
         raise AssertionError("angenommen: " + falsch)
-    os.makedirs(o2); open(os.path.join(o2, "wichtig.txt"), "w").write("fremd")     # Sicherung eines anderen PCs
+    os.makedirs(o2)
+    open(os.path.join(o2, "wichtig.txt"), "w").write("fremd")     # Sicherung eines anderen PCs
     k.sicherer.ort2_setzen(stick)
     meiner = k.sicherer.info()[1]["ort"]
     assert meiner != o2 and os.listdir(o2) == ["wichtig.txt"], "fremde Sicherung angefasst"
     k.sicherer.ort2_setzen(meiner)        # den eigenen Ordner noch einmal gewählt: bleibt derselbe
     assert k.sicherer.info()[1]["ort"] == meiner
     a = os.path.join(daten, "archiv", "r.pdf")
-    open(a, "wb").write(b"eins"); k.sicherer.sichern()
-    open(a, "wb").write(b"zwei neu"); k.sicherer.sichern()
-    os.remove(a); k.sicherer.sichern()
+    open(a, "wb").write(b"eins")
+    k.sicherer.sichern()
+    open(a, "wb").write(b"zwei neu")
+    k.sicherer.sichern()
+    os.remove(a)
+    k.sicherer.sichern()
     inhalte = sorted(open(os.path.join(meiner, "Archiv", n), "rb").read() for n in os.listdir(os.path.join(meiner, "Archiv")))
     assert inhalte == [b"eins", b"zwei neu"], inhalte
 
@@ -2242,16 +2384,19 @@ def _():
 @fall("S05 Wiederherstellen wie in der Anleitung: neuer PC kennt Kunden und gesendete Rechnungen (kein Doppelversand)")
 def _():
     import zipfile
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, pdfs = kern_aufbauen("s05", port=s.server_address[1])
     import sicherung as SI
     stick = ordner("s05-stick")
     k.sicherer = SI.Sicherung(k, ordner("s05-pc"))
     k.sicherer.ort2_setzen(stick)
-    k.senden_starten(bereit(k), [], "pw", False); warte(k)
+    k.senden_starten(bereit(k), [], "pw", False)
+    warte(k)
     assert len(s.mails) == 2
     assert k.sicherer.wecker.is_set() or True
-    time.sleep(1.1); k.sicherer.sichern()
+    time.sleep(1.1)
+    k.sicherer.sichern()
     neu = ordner("s05-neu")
     o2 = k.sicherer.info()[1]["ort"]
     zipfile.ZipFile(os.path.join(o2, "Staende", staende(o2)[-1])).extractall(neu)
@@ -2264,14 +2409,17 @@ def _():
 
 @fall("S06 Nach dem Versand wird die Sicherung angestoßen; während eines Versands nicht; beim Beenden kein Versand mehr")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _ = kern_aufbauen("s06", port=s.server_address[1])
     class Merker:
         n = 0
         def anstossen(self): self.n += 1
         def info(self): return []
     k.sicherer = Merker()
-    k.senden_starten(bereit(k)[:1], [], "pw", False); warte(k); time.sleep(0.2)
+    k.senden_starten(bereit(k)[:1], [], "pw", False)
+    warte(k)
+    time.sleep(0.2)
     assert k.sicherer.n == 1
     import sicherung as SI
     si = SI.Sicherung(k, ordner("s06-pc"))
@@ -2305,7 +2453,8 @@ def _():
         except dienst.Fehler:
             continue
         raise AssertionError("angenommen: %r" % (falsch,))
-    k.einrichtung_setzen(0, False); k.einrichtung_setzen(0, True)
+    k.einrichtung_setzen(0, False)
+    k.einrichtung_setzen(0, True)
     assert k.stand()["einrichtung"]["fertig"] is True
 
 
@@ -2327,10 +2476,12 @@ def _():
 
 @fall("S09 Ältere Sicherung zurückgespielt: gesendete Rechnung liegt im Archiv, fehlt im Protokoll -> geht nicht noch einmal raus")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
     k, daten, _pdfs = kern_aufbauen("s09", port=s.server_address[1])
     prot = os.path.join(daten, "versandprotokoll.csv")
-    k.senden_starten(bereit(k)[:1], [], "pw", False); warte(k)
+    k.senden_starten(bereit(k)[:1], [], "pw", False)
+    warte(k)
     kopf = open(prot, encoding="utf-8-sig").read().splitlines()[0]
     with open(prot, "w", encoding="utf-8-sig", newline="") as f:
         f.write(kopf + "\r\n")                       # Protokoll vom Stand vor dem Versand
@@ -2338,9 +2489,11 @@ def _():
     st = {r["id"]: r["status"] for r in k.rechnungen}
     assert sorted(st.values()) == ["bereit", "unklar"], st
     offen = [i for i in st if st[i] == "unklar"]
-    k.senden_starten(list(st), [], "pw", False); warte(k)
+    k.senden_starten(list(st), [], "pw", False)
+    warte(k)
     assert len(s.mails) == 2, "Rechnung ging doppelt raus"
-    k.senden_starten([r["id"] for r in k.rechnungen if r["status"] == "unklar"], offen, "pw", False); warte(k)
+    k.senden_starten([r["id"] for r in k.rechnungen if r["status"] == "unklar"], offen, "pw", False)
+    warte(k)
     assert len(s.mails) == 3, "ausdrücklich noch einmal senden muss gehen: %s" % k.lauf
 
 
@@ -2361,7 +2514,8 @@ def _():
     k.lauf["aktiv"] = False
     echt = SI.Sicherung._archiv_abgleichen
     def voll(self, ziel):
-        if ziel.startswith(stick): raise OSError(28, "No space left on device")
+        if ziel.startswith(stick):
+            raise OSError(28, "No space left on device")
         return echt(self, ziel)
     SI.Sicherung._archiv_abgleichen = voll
     try:
@@ -2375,7 +2529,8 @@ def _():
     try:
         k.mailtext_speichern("Neu {rechnungsnummer}", "Text {anrede}")
         for _i in range(3):
-            time.sleep(1.1); assert k.sicherer.sichern() is False
+            time.sleep(1.1)
+            assert k.sicherer.sichern() is False
     finally:
         SI.Sicherung._archiv_abgleichen = echt
     assert len(staende(o2)) == vorher + 1, staende(o2)
@@ -2389,7 +2544,8 @@ def _():
     inhalt = open(os.path.join(o1, "Staende", alt), "rb").read()
     SI.datetime = M
     try:
-        k.mailtext_speichern("Noch neuer {rechnungsnummer}", "Text {anrede}"); k.sicherer.sichern()
+        k.mailtext_speichern("Noch neuer {rechnungsnummer}", "Text {anrede}")
+        k.sicherer.sichern()
     finally:
         SI.datetime = zeit
     assert open(os.path.join(o1, "Staende", alt), "rb").read() == inhalt and len(staende(o1)) == 3, "vorhandener Stand überschrieben"
@@ -2397,19 +2553,24 @@ def _():
 
 @fall("S11 Schonender Versand: in der Pause wird gesichert; Abbrechen in der Pause sendet nichts mehr")
 def _():
-    s = Schein(); threading.Thread(target=s.serve_forever, daemon=True).start()
-    import sicherung as SI, zipfile
+    s = Schein()
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    import zipfile
+
+    import sicherung as SI
     k, daten, _pdfs = kern_aufbauen("s11", port=s.server_address[1])
     k.einst["paket"], k.einst["paket_pause"] = 1, 5
     k.sicherer = SI.Sicherung(k, ordner("s11-pc"))
     k.senden_starten(bereit(k), [], "pw", False)
     o1 = os.path.join(ordner("s11-x"), "..", "s11-pc", SI.ORDNERNAME)
     for _i in range(100):
-        if os.path.isdir(os.path.join(o1, "Staende")) and staende(o1): break
+        if os.path.isdir(os.path.join(o1, "Staende")) and staende(o1):
+            break
         time.sleep(0.1)
     text = zipfile.ZipFile(os.path.join(o1, "Staende", staende(o1)[-1])).read("versandprotokoll.csv").decode("utf-8-sig")
     assert ";gesendet;" in text, text
-    k.abbruch.set(); warte(k)
+    k.abbruch.set()
+    warte(k)
     assert len(s.mails) == 1 and "Abgebrochen" in k.lauf["fehler"], k.lauf
 
 
@@ -2510,7 +2671,9 @@ def _():
 
 @fall("S15 Monatssicherung: je Monat eine ZIP an beiden Orten, wächst im laufenden Monat mit, wird nie gelöscht")
 def _():
-    import datetime, zipfile
+    import datetime
+    import zipfile
+
     import sicherung as SI
     k, daten, o1, zweiter, o2 = sicherung_aufbauen("s15-monat")
     tresor_anlegen(k, "microsoft", "a@b.de", "x")
@@ -2595,7 +2758,8 @@ def _():
     def eines(seiten, weit):
         aus = [list(se) for se in seiten]
         pg = rnd.choice([i for i, se in enumerate(aus) if se])
-        i = rnd.randrange(len(aus[pg])); s = aus[pg][i]
+        i = rnd.randrange(len(aus[pg]))
+        s = aus[pg][i]
         if rnd.random() < 0.6:
             aus[pg][i] = st(s, y=s[0] + rnd.choice((-1, 1)) * rnd.uniform(5, weit))
         else:
@@ -2607,14 +2771,16 @@ def _():
         aus = [list(se) for se in seiten]
         kand = [(pg, i) for pg, se in enumerate(aus) for i, s in enumerate(se)
                 if any(abs(s[0] - m[0]) <= 14 for m in se if RL._kompakt(m[2]) in marken)]
-        pg, i = rnd.choice(kand); s = aus[pg][i]
+        pg, i = rnd.choice(kand)
+        s = aus[pg][i]
         aus[pg][i] = st(s, y=s[0] + rnd.choice((-1, 1)) * rnd.uniform(5, weit))
         return aus
 
     def zeile(seiten, weit):
         aus = [list(se) for se in seiten]
         pg = rnd.choice([i for i, se in enumerate(aus) if se])
-        y0 = rnd.choice(aus[pg])[0]; d = rnd.choice((-1, 1)) * rnd.uniform(5, weit)
+        y0 = rnd.choice(aus[pg])[0]
+        d = rnd.choice((-1, 1)) * rnd.uniform(5, weit)
         aus[pg] = [st(s, y=s[0] + d) if abs(s[0] - y0) <= RL.ZEILEN_TOLERANZ else s for s in aus[pg]]
         return aus
 
@@ -2647,11 +2813,13 @@ def _():
     assert gelesen and angehalten, (gelesen, angehalten)
     # Liest das Programm das Anschriftfeld wegen einer Verschiebung nicht, hält der Namensvergleich die Rechnung an
     k, _, _ = kern_aufbauen("v06k")
-    r = [x for x in k.rechnungen if x["status"] == "bereit"][0]
+    assert any(x["status"] == "bereit" for x in k.rechnungen)
     alt = RL.lies_rechnung
     try:
         def ohne_anschrift(pfad):
-            e = alt(pfad); e["empfaenger"] = []; return e
+            e = alt(pfad)
+            e["empfaenger"] = []
+            return e
         RL.lies_rechnung = dienst.rechnung_lesen.lies_rechnung = ohne_anschrift
         k.einlesen()
         assert not bereit(k) and all("passt nicht zur Rechnung" in " ".join(x["fehler"]) for x in k.rechnungen), \
@@ -2702,7 +2870,7 @@ def _():
     try:
         os.symlink(echt, link)
     except (OSError, NotImplementedError):
-        raise Uebersprungen("Verknüpfungen lassen sich hier nicht anlegen")
+        raise Uebersprungen("Verknüpfungen lassen sich hier nicht anlegen") from None
     e = RL.lies_rechnung(link)
     assert any("keine normale Datei" in f for f in e["fehler"]), e["fehler"]
 
@@ -2929,6 +3097,7 @@ def _():
 @fall("Z16 Sicherung: weicht die geschriebene Kopie vom Original ab, gilt sie nicht")
 def _():
     import builtins
+
     import sicherung as SI
     o = ordner("z16")
     SI._schreiben_geprueft(os.path.join(o, "gut.bin"), b"inhalt")                   # Positivprobe

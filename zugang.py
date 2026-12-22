@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Rechnungsversand, Teil 5: Zugang zum Postfach.
 
 Das Mail-Passwort wird nicht gespeichert (seit 1.11.3): Es wird bei jedem Versand eingetippt.
@@ -133,7 +132,7 @@ class Tresor:
 def lade_konfig(ordner):
     """anmeldung.json: {"google": {"client_id": "...", "client_secret": "..."}, "microsoft": {"client_id": "..."}}"""
     try:
-        with open(os.path.join(ordner, "anmeldung.json"), "r", encoding="utf-8") as f:
+        with open(os.path.join(ordner, "anmeldung.json"), encoding="utf-8") as f:
             k = json.load(f)
         return k if isinstance(k, dict) else {}
     except (OSError, ValueError):
@@ -155,11 +154,11 @@ def _post(url, felder):
         try:
             d = json.loads(e.read(MAX_ANTWORT).decode("utf-8"))
             grund = d.get("error_description") or d.get("error") or str(e.code)
-        except Exception:
+        except Exception:  # noqa: BLE001 (fremde Antwort, der Statuscode reicht als Grund)
             grund = str(e.code)
-        raise ZugangsFehler("Anmeldung abgelehnt: %s" % str(grund)[:200])
+        raise ZugangsFehler("Anmeldung abgelehnt: %s" % str(grund)[:200]) from e
     except (urllib.error.URLError, OSError, ValueError) as e:
-        raise ZugangsFehler("Anmeldeserver nicht erreichbar (%s)" % type(e).__name__)
+        raise ZugangsFehler("Anmeldeserver nicht erreichbar (%s)" % type(e).__name__) from e
 
 
 def _konto_aus_id_token(id_token):
@@ -169,7 +168,7 @@ def _konto_aus_id_token(id_token):
         teil = id_token.split(".")[1]
         d = json.loads(base64.urlsafe_b64decode(teil + "=" * (-len(teil) % 4)))
         return (d.get("email") or d.get("preferred_username") or "").strip()
-    except Exception:
+    except (IndexError, ValueError, AttributeError):    # kein lesbares Token: Adresse bleibt leer
         return ""
 
 
@@ -259,7 +258,7 @@ class Anmeldung:
             self._setze("fertig", ergebnis={"konto": konto, "refresh": refresh})
         except ZugangsFehler as e:
             self._setze("fehler", str(e))
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 (Hintergrundfaden, der Fehler landet in der Anzeige)
             self._setze("fehler", "Anmeldung fehlgeschlagen (%s)" % type(e).__name__)
 
     def stand(self):

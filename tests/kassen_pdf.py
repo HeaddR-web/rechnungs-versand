@@ -1,6 +1,6 @@
 """Erzeugt Demo-Rechnungen im Layout der Kasse (Lieferschein-Seite + Rechnungsseite), ohne E-Rechnung.
 Fiktive Bankdaten (Muster-IBAN, Muster-Gläubiger-ID), damit nichts Echtes in Demos landet."""
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal
 
 FIRMA = "Tankstelle Muster GmbH"
 SATZ = {"A": Decimal("19"), "B": Decimal("7"), "C": Decimal("0"), "D": Decimal("0")}

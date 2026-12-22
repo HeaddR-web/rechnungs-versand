@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """Rechnungsversand, Teil 4: E-Rechnung (ZUGFeRD / Factur-X).
 
 Zwei Wege, damit JEDE Rechnung als E-Rechnung rausgeht:
@@ -20,7 +19,7 @@ import os
 import queue
 import re
 import threading
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 NS = {
     "rsm": "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100",
@@ -66,7 +65,7 @@ class _SaxonArbeiter(threading.Thread):
                 if datei not in exe:
                     exe[datei] = proz.new_xslt30_processor().compile_stylesheet(stylesheet_file=datei)
                 antwort.put((exe[datei].transform_to_string(xdm_node=proz.parse_xml(xml_text=text)), None))
-            except Exception as e:      # auch ImportError: der Aufrufer meldet es verständlich
+            except Exception as e:  # noqa: BLE001 (auch ImportError: der Aufrufer meldet es verständlich)
                 antwort.put((None, e))
 
 
@@ -87,7 +86,7 @@ def _saxon_transform(datei, text):
     try:
         ergebnis, fehler = antwort.get(timeout=SAXON_ZEITLIMIT)
     except queue.Empty:
-        raise TimeoutError("Regelprüfung antwortet nicht")
+        raise TimeoutError("Regelprüfung antwortet nicht") from None
     if fehler is not None:
         raise fehler
     return ergebnis
@@ -116,7 +115,7 @@ def pruefe_regeln(xml, level="en16931"):
     except ImportError as e:
         _SAXON["fehler"] = "saxonche fehlt (%s)" % str(e)[:200]
         return ["Regelprüfung nicht möglich: das Prüfprogramm (saxonche) fehlt. Bitte installieren."], []
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 (ohne Regelprüfung gilt die E-Rechnung als fehlerhaft)
         _SAXON["fehler"] = "%s: %s" % (type(e).__name__, str(e)[:300])      # Einzelheiten nur fürs Betriebsprotokoll
         return ["Regelprüfung nicht möglich (%s)" % type(e).__name__], []
     if not svrl:
@@ -193,7 +192,7 @@ def sicher_parsen(xml):
     try:
         return etree.fromstring(bytes(xml), parser)
     except etree.XMLSyntaxError:
-        raise XmlAbgelehnt("eingebettete E-Rechnung ist kein lesbares XML")
+        raise XmlAbgelehnt("eingebettete E-Rechnung ist kein lesbares XML") from None
 
 
 def _r2(x):
@@ -203,7 +202,7 @@ def _r2(x):
 def _dez(text):
     try:
         return Decimal(str(text).strip())
-    except Exception:
+    except InvalidOperation:
         return None
 
 
@@ -234,7 +233,7 @@ def pruefe_vorhandene(xml, erg):
     try:
         flavor = facturx.get_flavor(baum)
         level = facturx.get_level(baum) if flavor == "factur-x" else ""
-    except Exception:
+    except Exception:  # noqa: BLE001 (unbekanntes Format wird unten gemeldet)
         flavor, level = "", ""
     profil = PROFIL_NAMEN.get(level, level.upper() or flavor)
     if flavor != "factur-x":
@@ -244,7 +243,7 @@ def pruefe_vorhandene(xml, erg):
                       "(nötig: BASIC, EN 16931 oder EXTENDED)" % profil)
     try:
         facturx.xml_check_xsd(xml, flavor="factur-x", level=level)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 (jeder Schemafehler sperrt)
         fehler.append("eingebettete E-Rechnung verstößt gegen das offizielle Schema (%s)" % str(e)[:120])
         return fehler, hinweise, profil
     if level in PROFILE_GUELTIG:
@@ -592,7 +591,7 @@ def erzeuge(erg, kunde, absender_mail="", ust_id="", hinweise=None, null_grund="
         fehler.append("Gesamtbetrag der E-Rechnung (%s) ≠ Zahlbetrag der PDF (%s)" % (brutto, zahl))
     try:
         facturx.xml_check_xsd(xml, flavor="factur-x", level="en16931")
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 (jeder Schemafehler sperrt)
         fehler.append("erzeugte E-Rechnung verstößt gegen das Schema (%s)" % str(e)[:160])
     if not fehler:
         f_regeln, w_regeln = pruefe_regeln(xml, "en16931")
@@ -682,6 +681,7 @@ def einbetten(pdf_bytes, xml, titel=""):
 def ohne_anhaenge(pdf_bytes):
     """PDF ohne eingebettete Dateien (um eine fehlerhafte E-Rechnung zu ersetzen)."""
     import io
+
     from pypdf import PdfReader, PdfWriter
     from pypdf.generic import StreamObject
     w = PdfWriter(clone_from=PdfReader(io.BytesIO(pdf_bytes)))
@@ -703,8 +703,8 @@ def ohne_anhaenge(pdf_bytes):
                 for schluessel in ("/Params", "/Subtype"):
                     if schluessel in obj:
                         del obj[schluessel]
-        except Exception:
-            raise ValueError("eingebettete Datei ließ sich nicht entfernen")
+        except Exception:  # noqa: BLE001 (lieber gar nicht als mit alter XML senden)
+            raise ValueError("eingebettete Datei ließ sich nicht entfernen") from None
     puffer = io.BytesIO()
     w.write(puffer)
     aus = puffer.getvalue()
@@ -716,10 +716,11 @@ def ohne_anhaenge(pdf_bytes):
 def lies_eingebettet(pdf_bytes):
     """-> XML-Bytes der eingebetteten E-Rechnung oder None."""
     import io
+
     from pypdf import PdfReader
     try:
         anh = PdfReader(io.BytesIO(pdf_bytes)).attachments
-    except Exception:
+    except Exception:  # noqa: BLE001 (unlesbar heißt keine E-Rechnung gefunden)
         return None
     for gesucht in ("factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"):
         for name in anh:
